@@ -2,28 +2,33 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { dbService } from '../../services/db';
-import { GuidanceSession, GuidanceStatus, PKNRegistration } from '../../types/database';
+import { Company, GuidanceSession, GuidanceStatus, PKNRegistration } from '../../types/database';
+import { evaluateStudentPKNAccess } from '../../utils/pknAccess';
+import { PelaksanaAccessGate } from '../pkn/PelaksanaAccessGate';
 import { StatusBadge } from '../common/StatusBadge';
 import { Modal } from '../common/Modal';
 import {
-  Users,
   Calendar,
   Clock,
   Plus,
   Video,
-  MapPin,
-  CheckCircle2,
-  FileText,
-  MessageSquare,
-  Edit2
+  Edit2,
+  UserCheck,
+  Building2
 } from 'lucide-react';
 
-export const GuidanceView: React.FC = () => {
+interface GuidanceViewProps {
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const GuidanceView: React.FC<GuidanceViewProps> = ({ onNavigateTab }) => {
   const { user, role } = useAuth();
   const { showToast } = useNotifications();
 
   const [guidances, setGuidances] = useState<GuidanceSession[]>([]);
   const [registrations, setRegistrations] = useState<PKNRegistration[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Mahasiswa Request Modal
   const [showRequestModal, setShowRequestModal] = useState(false);
@@ -43,60 +48,85 @@ export const GuidanceView: React.FC = () => {
   const isLecturer = role === 'dosen_pembimbing' || role === 'admin_pkn' || role === 'super_admin';
 
   const loadData = async () => {
-    const [allGuidance, allRegs] = await Promise.all([
+    const [allGuidance, allRegs, allComps] = await Promise.all([
       dbService.getGuidanceSessions(),
       dbService.getPKNRegistrations(),
+      dbService.getCompanies(),
     ]);
 
     setGuidances(allGuidance);
     setRegistrations(allRegs);
+    setCompanies(allComps);
+    setLoading(false);
   };
 
   useEffect(() => {
     loadData();
-    const unsub = dbService.subscribe('guidance_sessions', loadData);
-    return () => unsub();
+    const unsubGuidance = dbService.subscribe('guidance_sessions', loadData);
+    const unsubRegs = dbService.subscribe('pkn_registrations', loadData);
+    const unsubComps = dbService.subscribe('companies', loadData);
+    return () => {
+      unsubGuidance();
+      unsubRegs();
+      unsubComps();
+    };
   }, []);
+
+  const studentAccess = isMahasiswa
+    ? evaluateStudentPKNAccess(user?.id, registrations, companies)
+    : null;
 
   const handleRequestGuidance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
 
-    const myReg = registrations.find(r => r.student_id === user.id);
-    if (!myReg || !myReg.lecturer_id) {
-      showToast('error', 'Belum Ada Dosen', 'Anda belum memiliki dosen pembimbing yang ditugaskan oleh admin.');
+    if (!studentAccess?.isUnlocked || !studentAccess.registration || !studentAccess.verifiedCompany) {
+      showToast('error', 'Akses Terkunci', 'Pendaftaran PKN Anda belum dikonfirmasi oleh Superadmin Prodi.');
       return;
     }
 
-    const created = await dbService.createGuidanceSession({
-      student_id: user.id,
-      student_name: user.full_name,
-      student_nim: user.identifier,
-      lecturer_id: myReg.lecturer_id,
-      lecturer_name: myReg.lecturer_name || 'Dosen Pembimbing',
-      registration_id: myReg.id,
-      requested_date: requestedDate,
-      topic,
-      description,
-      status: 'requested',
-    });
+    const myReg = studentAccess.registration;
+    const verifiedComp = studentAccess.verifiedCompany;
 
-    // Notify lecturer
-    await dbService.createNotification({
-      user_id: myReg.lecturer_id,
-      title: 'Permintaan Bimbingan Baru',
-      message: `${user.full_name} (${user.identifier}) mengajukan bimbingan: "${topic}" pada ${requestedDate}.`,
-      type: 'info',
-      action_url: '/guidance',
-    });
+    if (!myReg.lecturer_id) {
+      showToast('error', 'Dosen Pembimbing Belum Ditetapkan', 'Dosen pembimbing belum ditetapkan oleh Superadmin Prodi.');
+      return;
+    }
 
-    dbService.logActivity(user.id, user.full_name, user.role, 'REQUEST_GUIDANCE', 'guidance', created.id, `Mahasiswa mengajukan bimbingan dosen: ${topic}`);
+    try {
+      const created = await dbService.createGuidanceSession({
+        student_id: user.id,
+        student_name: user.full_name,
+        student_nim: user.identifier,
+        lecturer_id: myReg.lecturer_id,
+        lecturer_name: myReg.lecturer_name || 'Dosen Pembimbing',
+        registration_id: myReg.id,
+        company_id: verifiedComp.id,
+        company_name: verifiedComp.name,
+        requested_date: requestedDate,
+        topic,
+        description,
+        status: 'requested',
+      });
 
-    showToast('success', 'Permintaan Terkirim', 'Jadwal konsultasi telah diajukan ke dosen pembimbing Anda.');
-    setShowRequestModal(false);
-    setTopic('');
-    setDescription('');
-    loadData();
+      await dbService.createNotification({
+        user_id: myReg.lecturer_id,
+        title: 'Permintaan Bimbingan Baru',
+        message: `${user.full_name} (${user.identifier}) mengajukan bimbingan: "${topic}" pada ${requestedDate}.`,
+        type: 'info',
+        action_url: '/guidance',
+      });
+
+      dbService.logActivity(user.id, user.full_name, user.role, 'REQUEST_GUIDANCE', 'guidance', created.id, `Mahasiswa mengajukan bimbingan dosen: ${topic}`);
+
+      showToast('success', 'Permintaan Terkirim', 'Jadwal konsultasi telah diajukan ke dosen pembimbing Anda.');
+      setShowRequestModal(false);
+      setTopic('');
+      setDescription('');
+      loadData();
+    } catch (err) {
+      showToast('error', 'Gagal Mengajukan Bimbingan', err instanceof Error ? err.message : 'Operasi ditolak oleh validasi sistem.');
+    }
   };
 
   const handleSaveManage = async () => {
@@ -132,28 +162,35 @@ export const GuidanceView: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Sistem Konsultasi & Bimbingan Akademik PKN
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Jadwal tatap muka, konsultasi daring via Google Meet, serta catatan arahan pembimbing
-          </p>
-        </div>
+    <PelaksanaAccessGate
+      registrations={registrations}
+      companies={companies}
+      loading={loading}
+      onNavigateToRegistration={() => onNavigateTab?.('pkn_registration')}
+    >
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Sistem Konsultasi & Bimbingan Akademik PKN
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Jadwal tatap muka, konsultasi daring via Google Meet, serta catatan arahan pembimbing
+            </p>
+          </div>
 
-        {isMahasiswa && (
-          <button
-            onClick={() => setShowRequestModal(true)}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Ajukan Jadwal Bimbingan</span>
-          </button>
-        )}
-      </div>
+          {isMahasiswa && (
+            <button
+              onClick={() => setShowRequestModal(true)}
+              disabled={!studentAccess?.isUnlocked || !studentAccess.registration?.lecturer_id}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 shadow-xs shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Ajukan Jadwal Bimbingan</span>
+            </button>
+          )}
+        </div>
 
       {/* Guidance Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -248,6 +285,28 @@ export const GuidanceView: React.FC = () => {
         maxWidth="md"
       >
         <form onSubmit={handleRequestGuidance} className="space-y-4">
+          {studentAccess?.registration && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-slate-400 shrink-0" />
+                <span>
+                  Dosen Pembimbing (Terkunci):{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {studentAccess.registration.lecturer_name || 'Belum ditetapkan'}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                <span>
+                  Instansi Penempatan:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {studentAccess.verifiedCompany?.name || studentAccess.registration.company_name}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Tanggal yang Diusulkan *
@@ -388,6 +447,7 @@ export const GuidanceView: React.FC = () => {
           </div>
         </div>
       </Modal>
-    </div>
+      </div>
+    </PelaksanaAccessGate>
   );
 };

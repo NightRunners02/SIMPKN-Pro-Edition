@@ -1,19 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { dbService } from '../../services/db';
-import { UserProfile, ActivityLog, PKNRegistration, Company } from '../../types/database';
-import { RoleBadge } from '../common/RoleBadge';
+import { UserProfile, ActivityLog } from '../../types/database';
 import {
   ShieldAlert,
-  Users,
   Database,
   History,
   Settings,
-  Building2,
-  FileCheck2,
-  ArrowRight,
-  Server,
-  Lock,
-  KeyRound
+  ArrowRight
 } from 'lucide-react';
 
 interface SuperAdminDashboardProps {
@@ -25,7 +18,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [pknCount, setPknCount] = useState(0);
+  const [pendingPknCount, setPendingPknCount] = useState(0);
   const [compCount, setCompCount] = useState(0);
+  const [pendingCompCount, setPendingCompCount] = useState(0);
 
   const loadData = async () => {
     const [users, logs, regs, comps] = await Promise.all([
@@ -38,58 +33,30 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
     setProfiles(users);
     setActivityLogs(logs);
     setPknCount(regs.length);
+    setPendingPknCount(regs.filter(r => r.status === 'submitted' || r.status === 'under_review').length);
     setCompCount(comps.length);
+    setPendingCompCount(comps.filter(c => c.verification_status === 'pending').length);
   };
 
   useEffect(() => {
     loadData();
-    const unsub = dbService.subscribe('activity_logs', loadData);
-    return () => unsub();
+    const unsubLogs = dbService.subscribe('activity_logs', loadData);
+    const unsubRegs = dbService.subscribe('pkn_registrations', loadData);
+    const unsubComps = dbService.subscribe('companies', loadData);
+    return () => {
+      unsubLogs();
+      unsubRegs();
+      unsubComps();
+    };
   }, []);
 
   return (
     <div className="space-y-6">
-      {/* 1. Header Global Super Admin */}
-      <div className="p-6 bg-purple-900/10 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800/60 rounded-2xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-purple-700 text-white rounded-xl shadow-xs">
-              <ShieldAlert className="w-6 h-6" />
-            </div>
-            <div>
-              <span className="text-xs font-semibold text-purple-700 dark:text-purple-300 block uppercase tracking-wider">
-                Hak Akses Global Super Admin
-              </span>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Pusat Kendali Sistem Informasi PKN & MBKM UMM
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onOpenSqlModal}
-              className="px-3.5 py-2 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-700 rounded-xl hover:bg-purple-50 transition-colors flex items-center gap-2"
-            >
-              <Database className="w-4 h-4" />
-              <span>Supabase DDL Migration</span>
-            </button>
-            <button
-              onClick={() => onNavigateTab('system_settings')}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-purple-700 hover:bg-purple-800 rounded-xl transition-colors flex items-center gap-2"
-            >
-              <Settings className="w-4 h-4" />
-              <span>Pengaturan Utama</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Global System Counters */}
+      {/* 1. Global System Counters */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
           <span className="text-xs text-slate-500 font-medium block">Total Pengguna Terdaftar</span>
-          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2">
+          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2 tabular-nums">
             {profiles.length}
           </div>
           <span className="text-[11px] text-slate-400 block mt-1">
@@ -97,28 +64,160 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({ onNavi
           </span>
         </div>
 
-        <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
-          <span className="text-xs text-slate-500 font-medium block">Pendaftaran PKN Aktif</span>
-          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2">
+        <button
+          onClick={() => onNavigateTab('pkn_registration')}
+          className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700 rounded-2xl shadow-xs transition-colors"
+        >
+          <span className="text-xs text-slate-500 font-medium flex items-center justify-between">
+            <span>Konfirmasi PKN Prodi</span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+          </span>
+          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2 tabular-nums">
             {pknCount}
           </div>
-          <span className="text-[11px] text-slate-400 block mt-1">Data relasional Supabase</span>
-        </div>
+          <span className={`text-[11px] block mt-1 font-medium ${pendingPknCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+            {pendingPknCount} menunggu konfirmasi Prodi
+          </span>
+        </button>
 
-        <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
-          <span className="text-xs text-slate-500 font-medium block">Instansi & Perusahaan</span>
-          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2">
+        <button
+          onClick={() => onNavigateTab('companies')}
+          className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700 rounded-2xl shadow-xs transition-colors"
+        >
+          <span className="text-xs text-slate-500 font-medium flex items-center justify-between">
+            <span>Direktori Instansi</span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+          </span>
+          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2 tabular-nums">
             {compCount}
           </div>
-          <span className="text-[11px] text-slate-400 block mt-1">Mitra kerjasama resmi</span>
-        </div>
+          <span className={`text-[11px] block mt-1 font-medium ${pendingCompCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+            {pendingCompCount > 0 ? `${pendingCompCount} menunggu verifikasi` : 'Mitra kerjasama resmi'}
+          </span>
+        </button>
 
         <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
           <span className="text-xs text-slate-500 font-medium block">Aktivitas Audit Logs</span>
-          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2">
+          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-2 tabular-nums">
             {activityLogs.length}
           </div>
           <span className="text-[11px] text-slate-400 block mt-1">Riwayat operasi tersimpan</span>
+        </div>
+      </div>
+
+      {/* 2. Visual Distribution Charts & Pipeline */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs space-y-5">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Grafik Statistik Global Sistem SIMPKN & MBKM
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Visualisasi persentase pendaftaran PKN, verifikasi instansi, dan akun pengguna
+              </p>
+            </div>
+            <span className="text-xs font-mono font-medium px-2.5 py-1 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 rounded-lg">
+              Live Supabase Data
+            </span>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <div className="flex justify-between text-xs mb-1.5 font-medium">
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                  Pendaftaran PKN Dikonfirmasi
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{pknCount - pendingPknCount} / {pknCount}</span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${pknCount ? Math.round(((pknCount - pendingPknCount) / pknCount) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs mb-1.5 font-medium">
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                  Pendaftaran PKN Menunggu Konfirmasi Prodi
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{pendingPknCount} pendaftaran</span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="bg-amber-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${pknCount ? Math.round((pendingPknCount / pknCount) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs mb-1.5 font-medium">
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-purple-500 inline-block"></span>
+                  Direktori Instansi Terverifikasi
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{compCount - pendingCompCount} / {compCount} mitra</span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="bg-purple-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${compCount ? Math.round(((compCount - pendingCompCount) / compCount) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs mb-1.5 font-medium">
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
+                  Total Akun Mahasiswa Aktif
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{profiles.filter(p => p.role === 'mahasiswa').length} mahasiswa</span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="bg-blue-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${profiles.length ? Math.min(100, (profiles.filter(p => p.role === 'mahasiswa').length / (profiles.length || 1)) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Database Status Box */}
+        <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs space-y-4 flex flex-col justify-between">
+          <div>
+            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+              Status Basis Data Supabase
+            </h4>
+            <div className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                <span className="text-slate-600 dark:text-slate-300">Koneksi Realtime</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono">Aktif</span>
+              </div>
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                <span className="text-slate-600 dark:text-slate-300">RLS & Triggers</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono">Tervalidasi</span>
+              </div>
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                <span className="text-slate-600 dark:text-slate-300">Total Entitas Tabel</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 font-mono">20 Tabel</span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenSqlModal}
+            className="w-full py-2.5 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-100 transition-colors text-center"
+          >
+            Lihat Skrip SQL Migration &rarr;
+          </button>
         </div>
       </div>
 

@@ -2,17 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { dbService } from '../../services/db';
-import { DailyLog, LogStatus, PKNRegistration } from '../../types/database';
+import { Company, DailyLog, LogStatus, PKNRegistration } from '../../types/database';
+import { evaluateStudentPKNAccess } from '../../utils/pknAccess';
+import { PelaksanaAccessGate } from '../pkn/PelaksanaAccessGate';
 import { StatusBadge } from '../common/StatusBadge';
 import { Modal } from '../common/Modal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Pagination } from '../common/Pagination';
 import {
-  CalendarDays,
   Plus,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
   MessageSquare,
   Search,
   Filter,
@@ -20,15 +18,22 @@ import {
   Trash2,
   Edit2,
   FileCheck2,
-  ExternalLink
+  ExternalLink,
+  Building2
 } from 'lucide-react';
 
-export const DailyLogsView: React.FC = () => {
+interface DailyLogsViewProps {
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const DailyLogsView: React.FC<DailyLogsViewProps> = ({ onNavigateTab }) => {
   const { user, role } = useAuth();
   const { showToast } = useNotifications();
 
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [registrations, setRegistrations] = useState<PKNRegistration[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -60,22 +65,39 @@ export const DailyLogsView: React.FC = () => {
   const isReviewer = isLecturer || isFieldSupervisor || role === 'admin_pkn' || role === 'super_admin';
 
   const loadData = async () => {
-    const [allLogs, allRegs] = await Promise.all([
+    const [allLogs, allRegs, allComps] = await Promise.all([
       dbService.getDailyLogs(),
       dbService.getPKNRegistrations(),
+      dbService.getCompanies(),
     ]);
 
     setLogs(allLogs);
     setRegistrations(allRegs);
+    setCompanies(allComps);
+    setLoading(false);
   };
 
   useEffect(() => {
     loadData();
-    const unsub = dbService.subscribe('daily_logs', loadData);
-    return () => unsub();
+    const unsubLogs = dbService.subscribe('daily_logs', loadData);
+    const unsubRegs = dbService.subscribe('pkn_registrations', loadData);
+    const unsubComps = dbService.subscribe('companies', loadData);
+    return () => {
+      unsubLogs();
+      unsubRegs();
+      unsubComps();
+    };
   }, []);
 
+  const studentAccess = isMahasiswa
+    ? evaluateStudentPKNAccess(user?.id, registrations, companies)
+    : null;
+
   const openAddModal = () => {
+    if (isMahasiswa && (!studentAccess?.isUnlocked || !studentAccess.registration)) {
+      showToast('error', 'Akses Terkunci', 'Selesaikan pendaftaran dan tunggu konfirmasi Superadmin Prodi terlebih dahulu.');
+      return;
+    }
     setEditingLog(null);
     setDate(new Date().toISOString().split('T')[0]);
     setStartTime('08:00');
@@ -88,6 +110,10 @@ export const DailyLogsView: React.FC = () => {
   };
 
   const openEditModal = (log: DailyLog) => {
+    if (isMahasiswa && (!studentAccess?.isUnlocked || !studentAccess.registration)) {
+      showToast('error', 'Akses Terkunci', 'Formulir edit jurnal terkunci hingga pendaftaran PKN dikonfirmasi.');
+      return;
+    }
     setEditingLog(log);
     setDate(log.date);
     setStartTime(log.start_time);
@@ -103,66 +129,82 @@ export const DailyLogsView: React.FC = () => {
     e.preventDefault();
     if (!user) return;
 
+    if (!studentAccess?.isUnlocked || !studentAccess.registration || !studentAccess.verifiedCompany) {
+      showToast('error', 'Akses Terkunci', 'Pendaftaran PKN dan penempatan instansi Anda belum dikonfirmasi Superadmin Prodi.');
+      return;
+    }
+
     if (!title || !description || !activityResult) {
       showToast('error', 'Validasi Gagal', 'Harap lengkapi judul, deskripsi kegiatan, dan hasil capaian.');
       return;
     }
 
-    let attachmentUrl = editingLog?.attachment_url;
-    let attachmentName = editingLog?.attachment_name;
+    try {
+      let attachmentUrl = editingLog?.attachment_url;
+      let attachmentName = editingLog?.attachment_name;
 
-    if (attachmentFile) {
-      attachmentName = attachmentFile.name;
-      attachmentUrl = await dbService.uploadFile('pkn-activities', `logs/${user.identifier}_${attachmentFile.name}`, attachmentFile);
-    }
-
-    if (editingLog) {
-      await dbService.updateDailyLog(editingLog.id, {
-        date,
-        start_time: startTime,
-        end_time: endTime,
-        title,
-        description,
-        activity_result: activityResult,
-        attachment_url: attachmentUrl,
-        attachment_name: attachmentName,
-        status: 'pending', // Re-trigger review after edit
-      });
-      dbService.logActivity(user.id, user.full_name, user.role, 'UPDATE_DAILY_LOG', 'daily_log', editingLog.id, `Mahasiswa memperbarui jurnal kegiatan: ${title}`);
-      showToast('success', 'Jurnal Diperbarui', 'Perubahan jurnal berhasil disimpan dan diajukan kembali.');
-    } else {
-      const myReg = registrations.find(r => r.student_id === user.id);
-      const created = await dbService.createDailyLog({
-        student_id: user.id,
-        registration_id: myReg ? myReg.id : dbService.generateId(),
-        date,
-        start_time: startTime,
-        end_time: endTime,
-        title,
-        description,
-        activity_result: activityResult,
-        status: 'pending',
-        attachment_url: attachmentUrl,
-        attachment_name: attachmentName,
-      });
-
-      // Send notification to supervisor
-      if (myReg?.lecturer_id) {
-        await dbService.createNotification({
-          user_id: myReg.lecturer_id,
-          title: 'Jurnal Harian Baru Masuk',
-          message: `${user.full_name} (${user.identifier}) mengisi jurnal kegiatan pada tanggal ${date}.`,
-          type: 'info',
-          action_url: '/daily_logs',
-        });
+      if (attachmentFile) {
+        attachmentName = attachmentFile.name;
+        attachmentUrl = await dbService.uploadFile('pkn-activities', `logs/${user.identifier}_${Date.now()}_${attachmentFile.name}`, attachmentFile);
       }
 
-      dbService.logActivity(user.id, user.full_name, user.role, 'CREATE_DAILY_LOG', 'daily_log', created.id, `Mahasiswa mengisi jurnal kegiatan baru: ${title}`);
-      showToast('success', 'Jurnal Tersimpan', 'Jurnal harian Anda telah masuk antrean pemeriksaan pembimbing.');
-    }
+      if (editingLog) {
+        await dbService.updateDailyLog(
+          editingLog.id,
+          {
+            date,
+            start_time: startTime,
+            end_time: endTime,
+            title,
+            description,
+            activity_result: activityResult,
+            attachment_url: attachmentUrl,
+            attachment_name: attachmentName,
+            status: 'pending',
+          },
+          user
+        );
+        dbService.logActivity(user.id, user.full_name, user.role, 'UPDATE_DAILY_LOG', 'daily_log', editingLog.id, `Mahasiswa memperbarui jurnal kegiatan: ${title}`);
+        showToast('success', 'Jurnal Diperbarui', 'Perubahan jurnal berhasil disimpan dan diajukan kembali.');
+      } else {
+        const confirmedReg = studentAccess.registration;
+        const verifiedComp = studentAccess.verifiedCompany;
 
-    setShowModal(false);
-    loadData();
+        const created = await dbService.createDailyLog({
+          student_id: user.id,
+          registration_id: confirmedReg.id,
+          company_id: verifiedComp.id,
+          company_name: verifiedComp.name,
+          date,
+          start_time: startTime,
+          end_time: endTime,
+          title,
+          description,
+          activity_result: activityResult,
+          status: 'pending',
+          attachment_url: attachmentUrl,
+          attachment_name: attachmentName,
+        });
+
+        if (confirmedReg.lecturer_id) {
+          await dbService.createNotification({
+            user_id: confirmedReg.lecturer_id,
+            title: 'Jurnal Harian Baru Masuk',
+            message: `${user.full_name} (${user.identifier}) mengisi jurnal kegiatan pada tanggal ${date} di ${verifiedComp.name}.`,
+            type: 'info',
+            action_url: '/daily_logs',
+          });
+        }
+
+        dbService.logActivity(user.id, user.full_name, user.role, 'CREATE_DAILY_LOG', 'daily_log', created.id, `Mahasiswa mengisi jurnal kegiatan baru di ${verifiedComp.name}: ${title}`);
+        showToast('success', 'Jurnal Tersimpan', 'Jurnal harian Anda telah masuk antrean pemeriksaan pembimbing.');
+      }
+
+      setShowModal(false);
+      loadData();
+    } catch (err) {
+      showToast('error', 'Gagal Menyimpan Jurnal', err instanceof Error ? err.message : 'Operasi ditolak oleh validasi sistem.');
+    }
   };
 
   const openReviewModal = (log: DailyLog) => {
@@ -185,7 +227,7 @@ export const DailyLogsView: React.FC = () => {
       updates.lecturer_feedback = reviewFeedback;
     }
 
-    await dbService.updateDailyLog(reviewingLog.id, updates);
+    await dbService.updateDailyLog(reviewingLog.id, updates, user);
 
     // Notify the student
     await dbService.createNotification({
@@ -205,10 +247,14 @@ export const DailyLogsView: React.FC = () => {
 
   const handleDelete = async () => {
     if (!deleteId) return;
-    await dbService.deleteDailyLog(deleteId);
-    showToast('success', 'Jurnal Dihapus', 'Entri jurnal kegiatan telah dihapus.');
-    setDeleteId(null);
-    loadData();
+    try {
+      await dbService.deleteDailyLog(deleteId, user);
+      showToast('success', 'Jurnal Dihapus', 'Entri jurnal kegiatan telah dihapus.');
+      setDeleteId(null);
+      loadData();
+    } catch (err) {
+      showToast('error', 'Gagal Menghapus', err instanceof Error ? err.message : 'Tidak dapat menghapus jurnal.');
+    }
   };
 
   // Filter logs
@@ -230,28 +276,35 @@ export const DailyLogsView: React.FC = () => {
   const pagedList = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Jurnal Kegiatan Harian (Daily Activity Log)
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Dokumentasikan seluruh task teknis, hasil capaian harian, dan feedback dari pembimbing
-          </p>
-        </div>
+    <PelaksanaAccessGate
+      registrations={registrations}
+      companies={companies}
+      loading={loading}
+      onNavigateToRegistration={() => onNavigateTab?.('pkn_registration')}
+    >
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Jurnal Kegiatan Harian (Daily Activity Log)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Dokumentasikan seluruh task teknis, hasil capaian harian, dan feedback dari pembimbing
+            </p>
+          </div>
 
-        {isMahasiswa && (
-          <button
-            onClick={openAddModal}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Catatan Harian</span>
-          </button>
-        )}
-      </div>
+          {isMahasiswa && (
+            <button
+              onClick={openAddModal}
+              disabled={!studentAccess?.isUnlocked}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 shadow-xs shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Catatan Harian</span>
+            </button>
+          )}
+        </div>
 
       {/* Filter and Search */}
       <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -419,6 +472,17 @@ export const DailyLogsView: React.FC = () => {
         maxWidth="lg"
       >
         <form onSubmit={handleSaveLog} className="space-y-4">
+          {studentAccess?.verifiedCompany && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-xs">
+              <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+              <div>
+                <span className="text-slate-500 dark:text-slate-400">Instansi Penempatan (Terkunci): </span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {studentAccess.verifiedCompany.name}
+                </span>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -595,6 +659,7 @@ export const DailyLogsView: React.FC = () => {
         confirmLabel="Hapus Jurnal"
         isDestructive
       />
-    </div>
+      </div>
+    </PelaksanaAccessGate>
   );
 };

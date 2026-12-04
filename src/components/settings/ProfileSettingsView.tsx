@@ -308,41 +308,41 @@ export const ProfileSettingsView: React.FC = () => {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Header Summary Card */}
-      <section className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex items-center gap-5 min-w-0">
+      <section className="p-4 sm:p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 sm:gap-6">
+          <div className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1">
             <div className="relative shrink-0">
               {user.avatar_url && !avatarFailed ? (
                 <img
                   src={user.avatar_url}
                   alt={user.full_name}
                   onError={() => setAvatarFailed(true)}
-                  className="w-20 h-20 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <div className="w-20 h-20 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center text-xl font-bold">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center text-lg sm:text-xl font-bold">
                   {getInitials(user.full_name)}
                 </div>
               )}
             </div>
 
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                 <RoleBadge role={user.role} />
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">{user.identifier}</span>
+                <span className="font-mono tabular-nums break-all">{user.identifier}</span>
                 <span aria-hidden="true">·</span>
                 <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                   {user.is_active ? 'Akun Aktif' : 'Nonaktif'}
                 </span>
               </div>
 
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
                 {user.full_name}
               </h1>
 
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
                 {user.role === 'pembimbing_lapangan'
                   ? user.company_name || 'Mitra Industri SIMPKN'
                   : `${user.study_program} · ${user.faculty}`}
@@ -390,42 +390,42 @@ export const ProfileSettingsView: React.FC = () => {
         </div>
 
         {/* Segmented Navigation Tabs */}
-        <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
+        <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-slate-100 dark:border-slate-800 w-full min-w-0">
+          <div className="flex items-center gap-2 overflow-x-auto p-1.5 w-full bg-slate-100 dark:bg-slate-800/80 rounded-xl scrollbar-none">
             <button
               type="button"
               onClick={() => setActiveTab('identity')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 activeTab === 'identity'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <User className="w-3.5 h-3.5" />
+              <User className="w-3.5 h-3.5 shrink-0" />
               <span>Data Profil</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('security')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 activeTab === 'security'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <KeyRound className="w-3.5 h-3.5" />
+              <KeyRound className="w-3.5 h-3.5 shrink-0" />
               <span>Keamanan & Kata Sandi</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('preferences')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 activeTab === 'preferences'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              {theme === 'dark' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+              {theme === 'dark' ? <Moon className="w-3.5 h-3.5 shrink-0" /> : <Sun className="w-3.5 h-3.5 shrink-0" />}
               <span>Preferensi Tampilan</span>
             </button>
           </div>

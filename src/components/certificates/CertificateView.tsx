@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { dbService } from '../../services/db';
-import { Certificate, PKNRegistration, PKNReport, Assessment } from '../../types/database';
+import { Certificate, PKNRegistration, PKNReport, Assessment, Company } from '../../types/database';
+import { evaluateStudentPKNAccess } from '../../utils/pknAccess';
 import { jsPDF } from 'jspdf';
 import {
   Award,
@@ -10,9 +11,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   QrCode,
-  FileText,
-  Printer,
-  Sparkles,
   ShieldCheck
 } from 'lucide-react';
 
@@ -22,6 +20,7 @@ export const CertificateView: React.FC = () => {
 
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [registrations, setRegistrations] = useState<PKNRegistration[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [reports, setReports] = useState<PKNReport[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
 
@@ -29,15 +28,17 @@ export const CertificateView: React.FC = () => {
   const isAdmin = role === 'admin_pkn' || role === 'super_admin';
 
   const loadData = async () => {
-    const [allCerts, allRegs, allReports, allAssess] = await Promise.all([
+    const [allCerts, allRegs, allComps, allReports, allAssess] = await Promise.all([
       dbService.getCertificates(),
       dbService.getPKNRegistrations(),
+      dbService.getCompanies(),
       dbService.getPKNReports(),
       dbService.getAssessments(),
     ]);
 
     setCertificates(allCerts);
     setRegistrations(allRegs);
+    setCompanies(allComps);
     setReports(allReports);
     setAssessments(allAssess);
   };
@@ -49,14 +50,15 @@ export const CertificateView: React.FC = () => {
   }, []);
 
   // For mahasiswa: check completion requirements
-  const myReg = registrations.find(r => r.student_id === user?.id);
+  const studentAccess = evaluateStudentPKNAccess(user?.id, registrations, companies);
+  const myReg = studentAccess.registration;
   const myReport = reports.filter(r => r.student_id === user?.id).pop();
   const myAssessments = assessments.filter(a => a.student_id === user?.id);
 
   const hasDosenScore = myAssessments.some(a => a.evaluator_role === 'dosen');
   const hasPlScore = myAssessments.some(a => a.evaluator_role === 'pembimbing_lapangan');
   const isReportApproved = myReport?.status === 'approved';
-  const isPknApprovedOrCompleted = myReg?.status === 'completed' || myReg?.status === 'approved';
+  const isPknApprovedOrCompleted = studentAccess.isUnlocked;
 
   const isEligible = isPknApprovedOrCompleted && isReportApproved && hasDosenScore && hasPlScore;
   const myCertificate = certificates.find(c => c.student_id === user?.id);

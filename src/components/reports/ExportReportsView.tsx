@@ -109,65 +109,163 @@ export const ExportReportsView: React.FC = () => {
   // Export to PDF
   const handleExportPDF = () => {
     try {
-      const doc = new jsPDF();
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const pageWidth = 210;
+      const pageHeight = 297;
+      const margin = 14;
+      const contentWidth = pageWidth - (margin * 2);
+
+      let y = 18;
+
+      // Header Banner
+      doc.setFillColor(15, 23, 42);
+      doc.rect(0, 0, pageWidth, 34, 'F');
+
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(16);
-      doc.text('LAPORAN RESMI SIMPKN & MBKM INFORMATIKA', 14, 20);
-      doc.setFontSize(10);
+      doc.setFontSize(14);
+      doc.setTextColor(255, 255, 255);
+      doc.text('UNIVERSITAS MUHAMMADIYAH MALANG', margin, 12);
+
+      doc.setFontSize(9);
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Universitas Muhammadiyah Malang · Tanggal Ekspor: ${new Date().toLocaleDateString('id-ID')}`, 14, 26);
-      doc.text(`Kategori Laporan: ${reportType.toUpperCase()}`, 14, 32);
+      doc.setTextColor(203, 213, 225);
+      doc.text('Fakultas Teknik · Program Studi Informatika (Terakreditasi Unggul)', margin, 18);
+      doc.text(`LAPORAN REKAPITULASI RESMI (${reportType.toUpperCase()})`, margin, 26);
+
+      y = 44;
+
+      // Metadata summary box
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(margin, y, contentWidth, 16, 2, 2, 'F');
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, margin + 4, y + 6);
+      doc.text(`Total Data: ${reportType === 'pkn' ? pknList.length : reportType === 'mbkm' ? mbkmList.length : reportType === 'companies' ? companies.length : assessments.length} Record`, margin + 4, y + 11);
+      doc.text(`Sistem: SIMPKN & MBKM Pro Edition`, pageWidth - margin - 4, y + 6, { align: 'right' });
+
+      y += 24;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Daftar Detail Rekapitulasi ${reportType.toUpperCase()}`, margin, y);
+      y += 6;
 
       doc.setDrawColor(203, 213, 225);
-      doc.line(14, 36, 196, 36);
+      doc.setLineWidth(0.5);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 6;
 
-      let y = 46;
       doc.setFontSize(9);
-      doc.setTextColor(15, 23, 42);
 
       if (reportType === 'pkn') {
         pknList.forEach((r, i) => {
-          if (y > 270) {
+          if (y > pageHeight - 25) {
             doc.addPage();
             y = 20;
           }
+          doc.setFillColor(248, 250, 252);
+          doc.roundedRect(margin, y - 4, contentWidth, 16, 1, 1, 'F');
+
           doc.setFont('helvetica', 'bold');
-          doc.text(`${i + 1}. ${r.student_name} (${r.student_nim}) - Status: ${r.status.toUpperCase()}`, 14, y);
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${i + 1}. ${r.student_name} (NIM: ${r.student_nim})`, margin + 2, y);
+          
           doc.setFont('helvetica', 'normal');
-          doc.text(`   Instansi: ${r.company_name} | Dosen: ${r.lecturer_name || 'Belum ada'} | Periode: ${r.start_date} s/d ${r.end_date}`, 14, y + 5);
-          y += 12;
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Status: ${r.status.toUpperCase()} · IPK: ${r.student_gpa}`, pageWidth - margin - 2, y, { align: 'right' });
+
+          doc.text(`Instansi: ${r.company_name} | Dosen: ${r.lecturer_name || 'Belum ditugaskan'}`, margin + 2, y + 5);
+          doc.text(`Periode: ${r.start_date} s/d ${r.end_date}`, margin + 2, y + 10);
+
+          y += 18;
         });
       } else if (reportType === 'mbkm') {
         mbkmList.forEach((r, i) => {
-          if (y > 270) {
+          if (y > pageHeight - 25) {
             doc.addPage();
             y = 20;
           }
+          doc.setFillColor(248, 250, 252);
+          doc.roundedRect(margin, y - 4, contentWidth, 16, 1, 1, 'F');
+
           doc.setFont('helvetica', 'bold');
-          doc.text(`${i + 1}. ${r.student_name} (${r.student_nim}) - ${r.program_title}`, 14, y);
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${i + 1}. ${r.student_name} (${r.student_nim})`, margin + 2, y);
+
           doc.setFont('helvetica', 'normal');
-          doc.text(`   Mitra: ${r.partner_name} | Status: ${r.status}`, 14, y + 5);
-          y += 12;
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Status: ${r.status}`, pageWidth - margin - 2, y, { align: 'right' });
+
+          doc.text(`Program: ${r.program_title} | Mitra: ${r.partner_name}`, margin + 2, y + 5);
+          doc.text(`Pelaksanaan: ${r.start_date} s/d ${r.end_date}`, margin + 2, y + 10);
+
+          y += 18;
         });
       } else if (reportType === 'companies') {
         companies.forEach((c, i) => {
-          if (y > 270) {
+          if (y > pageHeight - 25) {
             doc.addPage();
             y = 20;
           }
+          doc.setFillColor(248, 250, 252);
+          doc.roundedRect(margin, y - 4, contentWidth, 16, 1, 1, 'F');
+
           doc.setFont('helvetica', 'bold');
-          doc.text(`${i + 1}. ${c.name} (${c.city}) - Sektor: ${c.industry_sector}`, 14, y);
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${i + 1}. ${c.name} (${c.city}, ${c.province})`, margin + 2, y);
+
           doc.setFont('helvetica', 'normal');
-          doc.text(`   Kontak: ${c.email} | Telp: ${c.phone}`, 14, y + 5);
-          y += 12;
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Sektor: ${c.industry_sector}`, pageWidth - margin - 2, y, { align: 'right' });
+
+          doc.text(`Kontak Email: ${c.email} | Telp: ${c.phone}`, margin + 2, y + 5);
+          doc.text(`Status Mitra: ${c.is_recommended ? 'Rekomendasi Unggulan' : 'Mitra Terdaftar'}`, margin + 2, y + 10);
+
+          y += 18;
+        });
+      } else {
+        assessments.forEach((a, i) => {
+          if (y > pageHeight - 25) {
+            doc.addPage();
+            y = 20;
+          }
+          doc.setFillColor(248, 250, 252);
+          doc.roundedRect(margin, y - 4, contentWidth, 16, 1, 1, 'F');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${i + 1}. ${a.student_name} (${a.student_nim})`, margin + 2, y);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Nilai Total: ${a.total_score}`, pageWidth - margin - 2, y, { align: 'right' });
+
+          doc.text(`Penilai: ${a.evaluator_name} (${a.evaluator_role})`, margin + 2, y + 5);
+          doc.text(`Waktu Penilaian: ${new Date(a.submitted_at).toLocaleDateString('id-ID')}`, margin + 2, y + 10);
+
+          y += 18;
         });
       }
 
-      doc.save(`rekap_${reportType}_${new Date().toISOString().split('T')[0]}.pdf`);
-      showToast('success', 'PDF Terbuat', `Dokumen laporan rekapitulasi PDF telah diunduh.`);
+      // Footer page numbers
+      const pageCount = doc.getNumberOfPages();
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
+        doc.setFontSize(8);
+        doc.setTextColor(148, 163, 184);
+        doc.text(`SIMPKN & MBKM Informatika UMM · Halaman ${i} dari ${pageCount}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+      }
+
+      doc.save(`rekap_resmi_${reportType}_${new Date().toISOString().split('T')[0]}.pdf`);
+      showToast('success', 'PDF Profesional Diunduh', 'Dokumen rekapitulasi laporan PDF resmi telah berhasil dihasilkan.');
     } catch {
-      showToast('error', 'Gagal Ekspor PDF', 'Terjadi kesalahan saat memproses file PDF.');
+      showToast('error', 'Gagal Ekspor PDF', 'Terjadi kendala saat merender dokumen PDF.');
     }
   };
 

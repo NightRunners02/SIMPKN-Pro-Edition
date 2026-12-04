@@ -2,28 +2,34 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { dbService } from '../../services/db';
-import { PKNReport, ReportStatus, PKNRegistration } from '../../types/database';
+import { Company, PKNReport, ReportStatus, PKNRegistration } from '../../types/database';
+import { evaluateStudentPKNAccess } from '../../utils/pknAccess';
+import { PelaksanaAccessGate } from '../pkn/PelaksanaAccessGate';
 import { StatusBadge } from '../common/StatusBadge';
 import { Modal } from '../common/Modal';
 import {
-  BookOpen,
   Upload,
   FileCheck2,
   CheckCircle2,
-  Clock,
-  History,
-  AlertCircle,
   ExternalLink,
   MessageSquare,
-  FileText
+  FileText,
+  Building2,
+  CalendarDays
 } from 'lucide-react';
 
-export const ReportsView: React.FC = () => {
+interface ReportsViewProps {
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateTab }) => {
   const { user, role } = useAuth();
   const { showToast } = useNotifications();
 
   const [reports, setReports] = useState<PKNReport[]>([]);
   const [registrations, setRegistrations] = useState<PKNRegistration[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Mahasiswa Upload Modal
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -40,24 +46,42 @@ export const ReportsView: React.FC = () => {
   const isReviewer = role === 'dosen_pembimbing' || role === 'admin_pkn' || role === 'super_admin';
 
   const loadData = async () => {
-    const [allReports, allRegs] = await Promise.all([
+    const [allReports, allRegs, allComps] = await Promise.all([
       dbService.getPKNReports(),
       dbService.getPKNRegistrations(),
+      dbService.getCompanies(),
     ]);
 
     setReports(allReports);
     setRegistrations(allRegs);
+    setCompanies(allComps);
+    setLoading(false);
   };
 
   useEffect(() => {
     loadData();
-    const unsub = dbService.subscribe('pkn_reports', loadData);
-    return () => unsub();
+    const unsubRep = dbService.subscribe('pkn_reports', loadData);
+    const unsubReg = dbService.subscribe('pkn_registrations', loadData);
+    const unsubComp = dbService.subscribe('companies', loadData);
+    return () => {
+      unsubRep();
+      unsubReg();
+      unsubComp();
+    };
   }, []);
+
+  const studentAccess = isMahasiswa
+    ? evaluateStudentPKNAccess(user?.id, registrations, companies)
+    : null;
 
   const handleUploadReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+
+    if (!studentAccess?.isUnlocked || !studentAccess.registration || !studentAccess.verifiedCompany) {
+      showToast('error', 'Akses Terkunci', 'Unggah laporan hanya tersedia setelah pendaftaran PKN dikonfirmasi Superadmin Prodi.');
+      return;
+    }
 
     if (!reportTitle) {
       showToast('error', 'Validasi Gagal', 'Harap masukkan judul laporan PKN.');
@@ -66,20 +90,22 @@ export const ReportsView: React.FC = () => {
 
     const myReports = reports.filter(r => r.student_id === user.id);
     const nextVersion = myReports.length + 1;
+    const myReg = studentAccess.registration;
+    const verifiedComp = studentAccess.verifiedCompany;
 
     try {
       let reportUrl = '';
       if (reportFile) {
-        reportUrl = await dbService.uploadFile('pkn-reports', `reports/${user.identifier}_v${nextVersion}_${reportFile.name}`, reportFile);
+        reportUrl = await dbService.uploadFile('pkn-reports', `reports/${user.identifier}_v${nextVersion}_${Date.now()}_${reportFile.name}`, reportFile);
       }
-
-      const myReg = registrations.find(r => r.student_id === user.id);
 
       const created = await dbService.createPKNReport({
         student_id: user.id,
         student_name: user.full_name,
         student_nim: user.identifier,
-        registration_id: myReg ? myReg.id : dbService.generateId(),
+        registration_id: myReg.id,
+        company_id: verifiedComp.id,
+        company_name: verifiedComp.name,
         version: nextVersion,
         title: reportTitle,
         report_file_url: reportUrl,
@@ -87,18 +113,17 @@ export const ReportsView: React.FC = () => {
         submitted_at: new Date().toISOString(),
       });
 
-      // Notify lecturer
-      if (myReg?.lecturer_id) {
+      if (myReg.lecturer_id) {
         await dbService.createNotification({
           user_id: myReg.lecturer_id,
           title: `Laporan PKN Versi ${nextVersion} Masuk`,
-          message: `${user.full_name} (${user.identifier}) telah mengunggah versi laporan baru untuk diperiksa.`,
+          message: `${user.full_name} (${user.identifier}) telah mengunggah versi laporan baru untuk penempatan ${verifiedComp.name}.`,
           type: 'info',
           action_url: '/reports',
         });
       }
 
-      dbService.logActivity(user.id, user.full_name, user.role, 'UPLOAD_REPORT', 'pkn_report', created.id, `Mahasiswa mengunggah laporan PKN versi ${nextVersion}`);
+      dbService.logActivity(user.id, user.full_name, user.role, 'UPLOAD_REPORT', 'pkn_report', created.id, `Mahasiswa mengunggah laporan PKN versi ${nextVersion} (${verifiedComp.name})`);
 
       showToast('success', 'Laporan Berhasil Diunggah', `Versi ${nextVersion} berhasil dikirim ke dosen pembimbing.`);
       setShowUploadModal(false);
@@ -141,28 +166,35 @@ export const ReportsView: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Pusat Pengumpulan Laporan PKN & Histori Revisi
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Setiap draf dan revisi tersimpan dalam versioning berkas tanpa menimpa histori sebelumnya
-          </p>
-        </div>
+    <PelaksanaAccessGate
+      registrations={registrations}
+      companies={companies}
+      loading={loading}
+      onNavigateToRegistration={() => onNavigateTab?.('pkn_registration')}
+    >
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Pusat Pengumpulan Laporan PKN & Histori Revisi
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Setiap draf dan revisi tersimpan dalam versioning berkas tanpa menimpa histori sebelumnya
+            </p>
+          </div>
 
-        {isMahasiswa && (
-          <button
-            onClick={() => setShowUploadModal(true)}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs shrink-0"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Unggah Versi Baru</span>
-          </button>
-        )}
-      </div>
+          {isMahasiswa && (
+            <button
+              onClick={() => setShowUploadModal(true)}
+              disabled={!studentAccess?.isUnlocked}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 shadow-xs shrink-0"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Unggah Versi Baru</span>
+            </button>
+          )}
+        </div>
 
       {/* Reports Version History Cards */}
       <div className="space-y-4">
@@ -257,6 +289,25 @@ export const ReportsView: React.FC = () => {
         maxWidth="md"
       >
         <form onSubmit={handleUploadReport} className="space-y-4">
+          {studentAccess?.registration && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                <span>
+                  Instansi Penempatan:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {studentAccess.verifiedCompany?.name || studentAccess.registration.company_name}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <CalendarDays className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="font-mono tabular-nums">
+                  Periode PKN: {studentAccess.registration.start_date} s/d {studentAccess.registration.end_date}
+                </span>
+              </div>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Judul Laporan Lengkap *
@@ -359,6 +410,7 @@ export const ReportsView: React.FC = () => {
           </div>
         </div>
       </Modal>
-    </div>
+      </div>
+    </PelaksanaAccessGate>
   );
 };

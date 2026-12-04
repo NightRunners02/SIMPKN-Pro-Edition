@@ -2,9 +2,10 @@ import React from 'react';
 
 interface StatusBadgeProps {
   status: string;
+  context?: 'registration' | 'default';
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, context = 'default' }) => {
   let label = status;
   let colorClass = 'text-slate-600 dark:text-slate-400';
 
@@ -12,41 +13,49 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
     case 'approved':
     case 'verified':
     case 'completed':
-      label = status === 'verified' ? 'Terverifikasi' : status === 'completed' ? 'Selesai' : 'Disetujui';
-      colorClass = 'text-emerald-700 dark:text-emerald-400 font-medium';
+      if (context === 'registration') {
+        label = 'Dikonfirmasi';
+      } else {
+        label = status === 'verified' ? 'Disetujui' : status === 'completed' ? 'Selesai' : 'Disetujui';
+      }
+      colorClass = 'text-emerald-700 dark:text-emerald-400 font-semibold';
       break;
     case 'submitted':
-      label = 'Diajukan';
-      colorClass = 'text-blue-700 dark:text-blue-400 font-medium';
+      label = context === 'registration' ? 'Menunggu Konfirmasi' : 'Diajukan';
+      colorClass = 'text-blue-700 dark:text-blue-400 font-semibold';
       break;
     case 'under_review':
     case 'reviewing':
-      label = 'Sedang Ditinjau';
-      colorClass = 'text-amber-700 dark:text-amber-400 font-medium';
+      label = context === 'registration' ? 'Menunggu Konfirmasi' : 'Sedang Ditinjau';
+      colorClass = 'text-amber-700 dark:text-amber-400 font-semibold';
       break;
     case 'revision_required':
-      label = 'Perlu Revisi';
-      colorClass = 'text-amber-700 dark:text-amber-400 font-medium';
+      label = 'Perlu Perbaikan';
+      colorClass = 'text-amber-700 dark:text-amber-400 font-semibold';
       break;
     case 'rejected':
       label = 'Ditolak';
-      colorClass = 'text-rose-700 dark:text-rose-400 font-medium';
+      colorClass = 'text-rose-700 dark:text-rose-400 font-semibold';
+      break;
+    case 'cancelled':
+      label = context === 'registration' ? 'Penempatan Dibatalkan' : 'Dibatalkan';
+      colorClass = 'text-rose-700 dark:text-rose-400 font-semibold';
       break;
     case 'pending':
       label = 'Menunggu';
-      colorClass = 'text-amber-700 dark:text-amber-400 font-medium';
+      colorClass = 'text-amber-700 dark:text-amber-400 font-semibold';
       break;
     case 'scheduled':
       label = 'Terjadwal';
-      colorClass = 'text-indigo-700 dark:text-indigo-400 font-medium';
+      colorClass = 'text-indigo-700 dark:text-indigo-400 font-semibold';
       break;
     case 'requested':
       label = 'Menunggu Jadwal';
-      colorClass = 'text-slate-700 dark:text-slate-300 font-medium';
+      colorClass = 'text-slate-700 dark:text-slate-300 font-semibold';
       break;
     case 'draft':
-      label = 'Draf';
-      colorClass = 'text-slate-500 dark:text-slate-400 font-medium';
+      label = context === 'registration' ? 'Draft Pendaftaran' : 'Draf';
+      colorClass = 'text-slate-500 dark:text-slate-400 font-semibold';
       break;
     default:
       label = status;

@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { getNavigationGroups } from '../../config/navigation';
+import { dbService } from '../../services/db';
+import { evaluateStudentPKNAccess, PELAKSANA_TAB_IDS } from '../../utils/pknAccess';
 import {
   Menu,
   LogOut,
-  GraduationCap
+  GraduationCap,
+  Lock
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -26,10 +29,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { user, role, logout } = useAuth();
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [isPelaksanaUnlocked, setIsPelaksanaUnlocked] = useState(role !== 'mahasiswa');
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [user?.avatar_url]);
+
+  useEffect(() => {
+    if (role !== 'mahasiswa' || !user?.id) {
+      setIsPelaksanaUnlocked(true);
+      return;
+    }
+
+    const syncAccess = async () => {
+      const [regs, comps] = await Promise.all([
+        dbService.getPKNRegistrations(),
+        dbService.getCompanies(),
+      ]);
+      const evalResult = evaluateStudentPKNAccess(user.id, regs, comps);
+      setIsPelaksanaUnlocked(evalResult.isUnlocked);
+    };
+
+    syncAccess();
+    const unsubRegs = dbService.subscribe('pkn_registrations', syncAccess);
+    const unsubComps = dbService.subscribe('companies', syncAccess);
+    return () => {
+      unsubRegs();
+      unsubComps();
+    };
+  }, [role, user?.id]);
 
   const navGroups = getNavigationGroups(role);
 
@@ -137,25 +165,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = currentTab === item.id;
+                  const isLockedForStudent =
+                    role === 'mahasiswa' &&
+                    PELAKSANA_TAB_IDS.has(item.id) &&
+                    !isPelaksanaUnlocked;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectTab(item.id)}
-                      title={isCollapsed ? item.label : undefined}
+                      title={
+                        isCollapsed
+                          ? `${item.label}${isLockedForStudent ? ' (Terkunci)' : ''}`
+                          : undefined
+                      }
                       aria-current={isActive ? 'page' : undefined}
                       className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-700 ${
                         isCollapsed ? 'lg:justify-center lg:px-0' : ''
                       } ${
                         isActive
                           ? 'bg-red-700 text-white font-semibold shadow-xs'
+                          : isLockedForStudent
+                          ? 'text-slate-400 dark:text-slate-500 font-medium hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
                           : 'text-slate-600 dark:text-slate-300 font-medium hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span className={`truncate whitespace-nowrap ${isCollapsed ? 'lg:hidden' : ''}`}>
+                      <span className={`flex-1 text-left truncate whitespace-nowrap ${isCollapsed ? 'lg:hidden' : ''}`}>
                         {item.label}
                       </span>
+                      {isLockedForStudent && !isCollapsed && (
+                        <Lock className="w-3.5 h-3.5 shrink-0 opacity-75" aria-label="Terkunci" />
+                      )}
                     </button>
                   );
                 })}

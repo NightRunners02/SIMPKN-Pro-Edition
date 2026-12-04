@@ -35,7 +35,14 @@ import { ProfileSettingsView } from './components/settings/ProfileSettingsView';
 
 const MainApp: React.FC = () => {
   const { user, role, isLoading } = useAuth();
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTab] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const pathTab = window.location.pathname.replace(/^\/+/, '').split('/')[0];
+      const queryTab = new URLSearchParams(window.location.search).get('tab');
+      return queryTab || pathTab || 'dashboard';
+    }
+    return 'dashboard';
+  });
   const [isSqlModalOpen, setIsSqlModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
@@ -97,17 +104,17 @@ const MainApp: React.FC = () => {
       case 'dashboard':
         return renderDashboard();
       case 'pkn_registration':
-        return <PKNRegistrationView />;
+        return <PKNRegistrationView onNavigateTab={setCurrentTab} />;
       case 'companies':
         return <CompanyDirectoryView />;
       case 'daily_logs':
-        return <DailyLogsView />;
+        return <DailyLogsView onNavigateTab={setCurrentTab} />;
       case 'guidance':
-        return <GuidanceView />;
+        return <GuidanceView onNavigateTab={setCurrentTab} />;
       case 'reports':
-        return <ReportsView />;
+        return <ReportsView onNavigateTab={setCurrentTab} />;
       case 'assessments':
-        return <AssessmentsView />;
+        return <AssessmentsView onNavigateTab={setCurrentTab} />;
       case 'mbkm_programs':
         return <MBKMProgramsView />;
       case 'course_conversions':

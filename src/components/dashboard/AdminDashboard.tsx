@@ -7,13 +7,7 @@ import {
   Building2,
   FileCheck2,
   Sparkles,
-  CalendarDays,
-  BookOpen,
-  ArrowRight,
-  TrendingUp,
-  CheckCircle2,
-  Clock,
-  Layers
+  ArrowRight
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -121,31 +115,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
 
       {/* 2. Visual Distribution Chart & Pipeline */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
+        <div className="lg:col-span-2 p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs space-y-5">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Statistik Pelaksanaan PKN & MBKM 2024/2025
+                Grafik Statistik & Alur Pelaksanaan PKN 2024/2025
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Sebaran mahasiswa berdasarkan status alur kerja
+                Visualisasi persentase status mahasiswa dan verifikasi instansi secara real-time
               </p>
             </div>
-            <span className="text-xs font-mono font-medium text-slate-400">
-              Periode Genap
+            <span className="text-xs font-mono font-medium px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg">
+              Semester Genap
             </span>
           </div>
 
-          {/* Clean Metric Bars */}
-          <div className="space-y-4 pt-2">
+          {/* Clean Metric Bars & Charts */}
+          <div className="space-y-4">
             <div>
               <div className="flex justify-between text-xs mb-1.5 font-medium">
-                <span className="text-slate-700 dark:text-slate-300">Pendaftaran Selesai & Disetujui</span>
-                <span className="font-mono text-slate-900 dark:text-slate-100">{approvedPknCount} ({pknRegs.length ? Math.round((approvedPknCount / pknRegs.length) * 100) : 0}%)</span>
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                  Pendaftaran Dikonfirmasi & Penempatan Disetujui
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{approvedPknCount} ({pknRegs.length ? Math.round((approvedPknCount / pknRegs.length) * 100) : 0}%)</span>
               </div>
-              <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
                 <div
-                  className="bg-emerald-500 h-full rounded-full transition-all"
+                  className="bg-emerald-500 h-full rounded-full transition-all duration-500"
                   style={{ width: `${pknRegs.length ? (approvedPknCount / pknRegs.length) * 100 : 0}%` }}
                 />
               </div>
@@ -153,12 +150,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
 
             <div>
               <div className="flex justify-between text-xs mb-1.5 font-medium">
-                <span className="text-slate-700 dark:text-slate-300">Verifikasi Berkas Masuk</span>
-                <span className="font-mono text-slate-900 dark:text-slate-100">{pendingPknCount}</span>
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                  Menunggu Konfirmasi Superadmin Prodi
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{pendingPknCount} ({pknRegs.length ? Math.round((pendingPknCount / pknRegs.length) * 100) : 0}%)</span>
               </div>
-              <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
                 <div
-                  className="bg-amber-500 h-full rounded-full transition-all"
+                  className="bg-amber-500 h-full rounded-full transition-all duration-500"
                   style={{ width: `${pknRegs.length ? (pendingPknCount / pknRegs.length) * 100 : 0}%` }}
                 />
               </div>
@@ -166,13 +166,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
 
             <div>
               <div className="flex justify-between text-xs mb-1.5 font-medium">
-                <span className="text-slate-700 dark:text-slate-300">Jurnal Menunggu Review</span>
-                <span className="font-mono text-slate-900 dark:text-slate-100">{pendingLogsCount} log</span>
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-purple-500 inline-block"></span>
+                  Peserta Program MBKM Aktif
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{mbkmRegs.length} mahasiswa</span>
               </div>
-              <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
                 <div
-                  className="bg-blue-500 h-full rounded-full transition-all"
-                  style={{ width: `${logs.length ? (pendingLogsCount / logs.length) * 100 : 0}%` }}
+                  className="bg-purple-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${pknRegs.length ? Math.min(100, (mbkmRegs.length / (pknRegs.length || 1)) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs mb-1.5 font-medium">
+                <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
+                  Log Jurnal Menunggu Review Dosen
+                </span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{pendingLogsCount} log</span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="bg-blue-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${logs.length ? Math.min(100, (pendingLogsCount / (logs.length || 1)) * 100) : 0}%` }}
                 />
               </div>
             </div>
@@ -287,7 +306,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigateTab })
                     {r.lecturer_name || <span className="text-amber-600 dark:text-amber-400 font-medium">Belum Ditugaskan</span>}
                   </td>
                   <td className="py-3 px-4">
-                    <StatusBadge status={r.status} />
+                    <StatusBadge status={r.status} context="registration" />
                   </td>
                   <td className="py-3 px-4 text-right">
                     <button

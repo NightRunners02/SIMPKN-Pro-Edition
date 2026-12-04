@@ -4,6 +4,8 @@ import {
   AcademicPeriod,
   Company,
   PKNRegistration,
+  PKNRegistrationHistory,
+  PKNHistoryAction,
   PKNGroupMember,
   MBKMProgram,
   MBKMRegistration,
@@ -24,6 +26,11 @@ import {
   getCachedFaviconUrl,
   setCachedFaviconUrl
 } from '../utils/favicon';
+import {
+  getPrimaryStudentRegistration,
+  getVerifiedDirectoryCompany,
+  isStudentInRegistration
+} from '../utils/pknAccess';
 
 const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   id: 'primary',
@@ -371,7 +378,7 @@ class DatabaseService {
     return (data as UserProfile) || (await this.getProfileById(id));
   }
 
-  // --- PKN REGISTRATIONS ---
+  // --- PKN REGISTRATIONS & AUDIT HISTORY ---
   private readonly GROUP_NOTES_MARKER = '\n\n[ANGGOTA_KELOMPOK_PKN]:';
 
   private normalizePKNRegistration(raw: PKNRegistration): PKNRegistration {
@@ -401,37 +408,29 @@ class DatabaseService {
     };
   }
 
-  async getPKNRegistrations(): Promise<PKNRegistration[]> {
-    const { data, error } = await supabase
-      .from('pkn_registrations')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (error) {
-      console.error('Supabase getPKNRegistrations error:', error.message);
-      return [];
-    }
-    return ((data || []) as PKNRegistration[]).map((r) => this.normalizePKNRegistration(r));
-  }
-
-  async createPKNRegistration(reg: Omit<PKNRegistration, 'id' | 'created_at' | 'updated_at'>): Promise<PKNRegistration> {
-    const now = new Date().toISOString();
-    const newReg: PKNRegistration = {
-      ...reg,
-      id: this.generateId(),
-      group_members: reg.group_members || [],
-      created_at: now,
-      updated_at: now,
-    };
-
+  private async insertPKNRegistrationWithFallback(newReg: PKNRegistration): Promise<PKNRegistration> {
     let { data, error } = await supabase.from('pkn_registrations').insert([newReg]).select().single();
 
     if (
       error &&
       (error.message.includes('krs_url') ||
         error.message.includes('group_members') ||
+        error.message.includes('confirmed_at') ||
+        error.message.includes('confirmed_by') ||
+        error.message.includes('period_label') ||
+        error.message.includes('rejection_reason') ||
         error.message.includes('schema cache'))
     ) {
-      const { krs_url, group_members, ...rest } = newReg;
+      const {
+        krs_url,
+        group_members,
+        confirmed_at: _ca,
+        confirmed_by: _cb,
+        confirmed_by_name: _cbn,
+        period_label: _pl,
+        rejection_reason: _rr,
+        ...rest
+      } = newReg;
       const fallbackNotes =
         group_members && group_members.length > 0
           ? `${rest.notes || ''}${this.GROUP_NOTES_MARKER}${JSON.stringify(group_members)}`
@@ -455,23 +454,556 @@ class DatabaseService {
     if (error || !data) {
       throw new Error(error?.message || 'Gagal menyimpan pendaftaran PKN ke Supabase.');
     }
-    this.notify('pkn_registrations');
     return this.normalizePKNRegistration(data as PKNRegistration);
   }
 
-  async updatePKNRegistration(id: string, updates: Partial<PKNRegistration>): Promise<PKNRegistration | null> {
-    const payload = { ...updates, updated_at: new Date().toISOString() };
-    const { data, error } = await supabase
+  private async updatePKNRegistrationWithFallback(
+    id: string,
+    updates: Partial<PKNRegistration>
+  ): Promise<PKNRegistration | null> {
+    const payload: Record<string, unknown> = { ...updates, updated_at: new Date().toISOString() };
+    let { data, error } = await supabase
       .from('pkn_registrations')
       .update(payload)
       .eq('id', id)
       .select()
       .maybeSingle();
+
+    if (
+      error &&
+      (error.message.includes('confirmed_at') ||
+        error.message.includes('confirmed_by') ||
+        error.message.includes('period_label') ||
+        error.message.includes('rejection_reason') ||
+        error.message.includes('krs_url') ||
+        error.message.includes('group_members') ||
+        error.message.includes('schema cache'))
+    ) {
+      const {
+        confirmed_at: _ca,
+        confirmed_by: _cb,
+        confirmed_by_name: _cbn,
+        period_label: _pl,
+        rejection_reason: _rr,
+        krs_url,
+        group_members,
+        ...safeUpdates
+      } = payload as Partial<PKNRegistration> & Record<string, unknown>;
+
+      if (krs_url && !safeUpdates.proposal_url) {
+        safeUpdates.proposal_url = krs_url;
+      }
+      if (Array.isArray(group_members) && typeof safeUpdates.notes === 'string') {
+        safeUpdates.notes =
+          group_members.length > 0
+            ? `${safeUpdates.notes}${this.GROUP_NOTES_MARKER}${JSON.stringify(group_members)}`
+            : safeUpdates.notes;
+      }
+
+      const retry = await supabase
+        .from('pkn_registrations')
+        .update(safeUpdates)
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) {
       throw new Error(error.message);
     }
-    this.notify('pkn_registrations');
     return data ? this.normalizePKNRegistration(data as PKNRegistration) : null;
+  }
+
+  async getPKNRegistrations(): Promise<PKNRegistration[]> {
+    const { data, error } = await supabase
+      .from('pkn_registrations')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) {
+      console.error('Supabase getPKNRegistrations error:', error.message);
+      return [];
+    }
+    return ((data || []) as PKNRegistration[]).map((r) => this.normalizePKNRegistration(r));
+  }
+
+  async getPKNRegistrationHistory(registrationId?: string): Promise<PKNRegistrationHistory[]> {
+    let query = supabase
+      .from('pkn_registration_history')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (registrationId) {
+      query = query.eq('registration_id', registrationId);
+    }
+    const { data, error } = await query;
+    if (error) {
+      // Fallback safely if table hasn't been migrated yet
+      return [];
+    }
+    return (data || []) as PKNRegistrationHistory[];
+  }
+
+  async recordPKNRegistrationHistory(
+    entry: Omit<PKNRegistrationHistory, 'id' | 'created_at'>
+  ): Promise<void> {
+    const payload: PKNRegistrationHistory = {
+      ...entry,
+      id: this.generateId(),
+      created_at: new Date().toISOString(),
+    };
+    const { error } = await supabase.from('pkn_registration_history').insert([payload]);
+    if (!error) {
+      this.notify('pkn_registration_history');
+    }
+  }
+
+  private async notifySuperAdmins(title: string, message: string, actionUrl = '/pkn_registration') {
+    const profiles = await this.getProfiles();
+    const superAdmins = profiles.filter((p) => p.role === 'super_admin' && p.is_active);
+    await Promise.all(
+      superAdmins.map((sa) =>
+        this.createNotification({
+          user_id: sa.id,
+          title,
+          message,
+          type: 'info',
+          action_url: actionUrl,
+        })
+      )
+    );
+  }
+
+  async createPKNRegistration(
+    reg: Omit<PKNRegistration, 'id' | 'created_at' | 'updated_at'>,
+    actor?: UserProfile | null
+  ): Promise<PKNRegistration> {
+    const requestedStatus = reg.status === 'draft' ? 'draft' : 'submitted';
+    if (actor?.role === 'mahasiswa' && reg.student_id !== actor.id) {
+      throw new Error('Mahasiswa hanya dapat membuat pendaftaran PKN atas nama akun sendiri.');
+    }
+
+    const companies = await this.getCompanies();
+    const directoryCompany = reg.company_id
+      ? companies.find((c) => c.id === reg.company_id && c.is_active)
+      : undefined;
+
+    if (requestedStatus === 'submitted') {
+      if (!directoryCompany || directoryCompany.verification_status !== 'verified') {
+        throw new Error(
+          'Instansi tujuan harus dipilih dari Direktori Instansi yang telah disetujui.'
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+    const newReg: PKNRegistration = {
+      ...reg,
+      id: this.generateId(),
+      status: requestedStatus,
+      company_id: directoryCompany ? directoryCompany.id : reg.company_id || null,
+      company_name: directoryCompany ? directoryCompany.name : reg.company_name.trim(),
+      company_address: directoryCompany
+        ? `${directoryCompany.address}, ${directoryCompany.city}`
+        : reg.company_address.trim(),
+      group_members: reg.group_members || [],
+      confirmed_at: null,
+      confirmed_by: null,
+      confirmed_by_name: null,
+      created_at: now,
+      updated_at: now,
+    };
+
+    const created = await this.insertPKNRegistrationWithFallback(newReg);
+
+    await this.recordPKNRegistrationHistory({
+      registration_id: created.id,
+      action: requestedStatus === 'draft' ? 'DRAFT_SAVED' : 'SUBMITTED',
+      previous_status: null,
+      new_status: created.status,
+      new_company_id: created.company_id || null,
+      new_company_name: created.company_name,
+      notes:
+        requestedStatus === 'draft'
+          ? 'Mahasiswa menyimpan draf pendaftaran PKN.'
+          : 'Mahasiswa mengirimkan pendaftaran PKN untuk konfirmasi Superadmin Prodi.',
+      acted_by: actor?.id || created.student_id,
+      acted_by_name: actor?.full_name || created.student_name,
+      acted_by_role: actor?.role || 'mahasiswa',
+    });
+
+    if (requestedStatus === 'submitted') {
+      await this.notifySuperAdmins(
+        'Pendaftaran PKN Baru Menunggu Konfirmasi',
+        `${created.student_name} (${created.student_nim}) mengajukan PKN di ${created.company_name}.`
+      );
+    }
+
+    this.notify('pkn_registrations');
+    return created;
+  }
+
+  async resubmitPKNRegistration(
+    id: string,
+    updates: Partial<PKNRegistration>,
+    actor: UserProfile
+  ): Promise<PKNRegistration> {
+    if (actor.role !== 'mahasiswa') {
+      throw new Error('Hanya mahasiswa pemilik pendaftaran yang dapat memperbarui formulir.');
+    }
+
+    const allRegs = await this.getPKNRegistrations();
+    const existing = allRegs.find((r) => r.id === id);
+    if (!existing) {
+      throw new Error('Data pendaftaran PKN tidak ditemukan.');
+    }
+    if (existing.student_id !== actor.id) {
+      throw new Error('Anda tidak memiliki izin mengubah pendaftaran ini.');
+    }
+    if (existing.status !== 'draft' && existing.status !== 'revision_required') {
+      throw new Error('Hanya pendaftaran berstatus Draf atau Perlu Perbaikan yang dapat diubah.');
+    }
+
+    const targetStatus = updates.status === 'draft' ? 'draft' : 'submitted';
+    const companies = await this.getCompanies();
+    const targetCompId = updates.company_id ?? existing.company_id;
+    const directoryCompany = targetCompId
+      ? companies.find((c) => c.id === targetCompId && c.is_active)
+      : undefined;
+
+    if (targetStatus === 'submitted') {
+      if (!directoryCompany || directoryCompany.verification_status !== 'verified') {
+        throw new Error(
+          'Instansi tujuan harus dipilih dari Direktori Instansi yang telah disetujui.'
+        );
+      }
+    }
+
+    const sanitized: Partial<PKNRegistration> = {
+      company_id: directoryCompany ? directoryCompany.id : targetCompId || null,
+      company_name: directoryCompany ? directoryCompany.name : updates.company_name || existing.company_name,
+      company_address: directoryCompany
+        ? `${directoryCompany.address}, ${directoryCompany.city}`
+        : updates.company_address || existing.company_address,
+      contact_name: updates.contact_name ?? existing.contact_name,
+      contact_phone: updates.contact_phone ?? existing.contact_phone,
+      start_date: updates.start_date ?? existing.start_date,
+      end_date: updates.end_date ?? existing.end_date,
+      period_label: updates.period_label ?? existing.period_label,
+      krs_url: updates.krs_url ?? existing.krs_url,
+      acceptance_letter_url: updates.acceptance_letter_url ?? existing.acceptance_letter_url,
+      group_members: updates.group_members ?? existing.group_members,
+      notes: updates.notes ?? existing.notes,
+      status: targetStatus,
+      submitted_at: targetStatus === 'submitted' ? new Date().toISOString() : existing.submitted_at,
+    };
+
+    const updated = await this.updatePKNRegistrationWithFallback(id, sanitized);
+    if (!updated) {
+      throw new Error('Gagal memperbarui pendaftaran PKN.');
+    }
+
+    const action: PKNHistoryAction =
+      existing.status === 'revision_required' && targetStatus === 'submitted'
+        ? 'RESUBMITTED'
+        : targetStatus === 'draft'
+        ? 'DRAFT_SAVED'
+        : 'SUBMITTED';
+
+    await this.recordPKNRegistrationHistory({
+      registration_id: id,
+      action,
+      previous_status: existing.status,
+      new_status: updated.status,
+      previous_company_id: existing.company_id || null,
+      previous_company_name: existing.company_name,
+      new_company_id: updated.company_id || null,
+      new_company_name: updated.company_name,
+      notes:
+        action === 'RESUBMITTED'
+          ? 'Mahasiswa mengirimkan perbaikan data pendaftaran PKN.'
+          : action === 'SUBMITTED'
+          ? 'Mahasiswa mengirimkan pendaftaran PKN dari draf.'
+          : 'Mahasiswa memperbarui draf pendaftaran PKN.',
+      acted_by: actor.id,
+      acted_by_name: actor.full_name,
+      acted_by_role: actor.role,
+    });
+
+    if (targetStatus === 'submitted') {
+      await this.notifySuperAdmins(
+        action === 'RESUBMITTED' ? 'Perbaikan Pendaftaran PKN Dikirim' : 'Pendaftaran PKN Baru Menunggu Konfirmasi',
+        `${updated.student_name} (${updated.student_nim}) mengirimkan pendaftaran PKN di ${updated.company_name}.`
+      );
+    }
+
+    this.notify('pkn_registrations');
+    return updated;
+  }
+
+  async processPKNDecision(params: {
+    registrationId: string;
+    action: 'CONFIRMED' | 'REJECTED' | 'REVISION_REQUIRED' | 'CANCELLED' | 'PLACEMENT_CHANGED' | 'UNDER_REVIEW';
+    actor: UserProfile;
+    companyId?: string | null;
+    lecturerId?: string | null;
+    fieldSupervisorId?: string | null;
+    notes?: string;
+  }): Promise<PKNRegistration> {
+    const { registrationId, action, actor, companyId, lecturerId, fieldSupervisorId, notes } = params;
+
+    if (!actor || actor.role !== 'super_admin' || !actor.is_active) {
+      throw new Error(
+        'Akses ditolak: Hanya Superadmin Prodi aktif yang berwenang mengonfirmasi, menolak, meminta perbaikan, atau mengubah penempatan PKN.'
+      );
+    }
+
+    const [allRegs, companies, profiles] = await Promise.all([
+      this.getPKNRegistrations(),
+      this.getCompanies(),
+      this.getProfiles(),
+    ]);
+
+    const existing = allRegs.find((r) => r.id === registrationId);
+    if (!existing) {
+      throw new Error('Data pendaftaran PKN tidak ditemukan.');
+    }
+
+    const now = new Date().toISOString();
+    const cleanNotes = (notes || '').trim();
+    const targetLecturerId = lecturerId !== undefined ? lecturerId : existing.lecturer_id;
+    const targetPlId = fieldSupervisorId !== undefined ? fieldSupervisorId : existing.field_supervisor_id;
+    const lecturer = profiles.find((p) => p.id === targetLecturerId);
+    const pl = profiles.find((p) => p.id === targetPlId);
+
+    let updates: Partial<PKNRegistration> = {};
+    let historyAction: PKNHistoryAction = action;
+    let newCompanyId = existing.company_id || null;
+    let newCompanyName = existing.company_name;
+
+    if (action === 'CONFIRMED') {
+      const targetCompId = companyId || existing.company_id;
+      const verifiedComp = getVerifiedDirectoryCompany(targetCompId, companies);
+      if (!verifiedComp) {
+        throw new Error(
+          'Pendaftaran tidak dapat dikonfirmasi: instansi belum terdaftar atau belum disetujui di Direktori Instansi.'
+        );
+      }
+      if (!targetLecturerId || !lecturer) {
+        throw new Error(
+          'Silakan tetapkan Dosen Pembimbing sebelum mengonfirmasi pendaftaran PKN.'
+        );
+      }
+
+      newCompanyId = verifiedComp.id;
+      newCompanyName = verifiedComp.name;
+
+      updates = {
+        status: 'approved',
+        company_id: verifiedComp.id,
+        company_name: verifiedComp.name,
+        company_address: `${verifiedComp.address}, ${verifiedComp.city}`,
+        lecturer_id: lecturer.id,
+        lecturer_name: lecturer.full_name,
+        field_supervisor_id: pl?.id || existing.field_supervisor_id,
+        field_supervisor_name: pl?.full_name || existing.field_supervisor_name,
+        admin_notes: cleanNotes || 'Pendaftaran dan penempatan instansi telah dikonfirmasi Superadmin Prodi.',
+        rejection_reason: null,
+        confirmed_at: now,
+        confirmed_by: actor.id,
+        confirmed_by_name: actor.full_name,
+        approved_at: now,
+      };
+    } else if (action === 'PLACEMENT_CHANGED') {
+      if (existing.status !== 'approved' && existing.status !== 'completed') {
+        throw new Error('Perubahan penempatan instansi hanya berlaku untuk pendaftaran yang sudah dikonfirmasi.');
+      }
+      const verifiedComp = getVerifiedDirectoryCompany(companyId, companies);
+      if (!verifiedComp) {
+        throw new Error('Instansi tujuan baru harus berasal dari Direktori Instansi yang telah disetujui.');
+      }
+      if (!cleanNotes) {
+        throw new Error('Harap cantumkan alasan perubahan penempatan instansi untuk riwayat sistem.');
+      }
+
+      newCompanyId = verifiedComp.id;
+      newCompanyName = verifiedComp.name;
+
+      updates = {
+        company_id: verifiedComp.id,
+        company_name: verifiedComp.name,
+        company_address: `${verifiedComp.address}, ${verifiedComp.city}`,
+        lecturer_id: lecturer?.id || existing.lecturer_id,
+        lecturer_name: lecturer?.full_name || existing.lecturer_name,
+        field_supervisor_id: pl?.id || existing.field_supervisor_id,
+        field_supervisor_name: pl?.full_name || existing.field_supervisor_name,
+        admin_notes: cleanNotes,
+        confirmed_by: actor.id,
+        confirmed_by_name: actor.full_name,
+      };
+    } else if (action === 'REJECTED') {
+      if (!cleanNotes) {
+        throw new Error('Alasan penolakan wajib diisi.');
+      }
+      updates = {
+        status: 'rejected',
+        admin_notes: cleanNotes,
+        rejection_reason: cleanNotes,
+        confirmed_by: actor.id,
+        confirmed_by_name: actor.full_name,
+        approved_at: undefined,
+      };
+    } else if (action === 'REVISION_REQUIRED') {
+      if (!cleanNotes) {
+        throw new Error('Catatan perbaikan untuk mahasiswa wajib diisi.');
+      }
+      updates = {
+        status: 'revision_required',
+        admin_notes: cleanNotes,
+        confirmed_by: actor.id,
+        confirmed_by_name: actor.full_name,
+      };
+    } else if (action === 'CANCELLED') {
+      if (!cleanNotes) {
+        throw new Error('Alasan pembatalan penempatan wajib diisi.');
+      }
+      updates = {
+        status: 'cancelled',
+        admin_notes: cleanNotes,
+        rejection_reason: cleanNotes,
+        confirmed_by: actor.id,
+        confirmed_by_name: actor.full_name,
+      };
+    } else {
+      updates = {
+        status: 'under_review',
+        lecturer_id: lecturer?.id || existing.lecturer_id,
+        lecturer_name: lecturer?.full_name || existing.lecturer_name,
+        field_supervisor_id: pl?.id || existing.field_supervisor_id,
+        field_supervisor_name: pl?.full_name || existing.field_supervisor_name,
+        admin_notes: cleanNotes || existing.admin_notes,
+      };
+    }
+
+    const updated = await this.updatePKNRegistrationWithFallback(registrationId, updates);
+    if (!updated) {
+      throw new Error('Gagal memperbarui status pendaftaran PKN di Supabase.');
+    }
+
+    // Cascade updated verified placement to Pelaksana PKN child records when placement changes
+    if (action === 'PLACEMENT_CHANGED' || (action === 'CONFIRMED' && existing.company_id !== newCompanyId)) {
+      const childPayload = { company_id: newCompanyId, company_name: newCompanyName };
+      await Promise.allSettled([
+        supabase.from('daily_logs').update(childPayload).eq('registration_id', registrationId),
+        supabase.from('guidance_sessions').update(childPayload).eq('registration_id', registrationId),
+        supabase.from('pkn_reports').update(childPayload).eq('registration_id', registrationId),
+      ]);
+    }
+
+    await this.recordPKNRegistrationHistory({
+      registration_id: registrationId,
+      action: historyAction,
+      previous_status: existing.status,
+      new_status: updated.status,
+      previous_company_id: existing.company_id || null,
+      previous_company_name: existing.company_name,
+      new_company_id: newCompanyId,
+      new_company_name: newCompanyName,
+      notes: cleanNotes || updates.admin_notes || '',
+      acted_by: actor.id,
+      acted_by_name: actor.full_name,
+      acted_by_role: actor.role,
+    });
+
+    await this.logActivity(
+      actor.id,
+      actor.full_name,
+      actor.role,
+      `PKN_${action}`,
+      'pkn_registration',
+      registrationId,
+      `Superadmin Prodi ${actor.full_name} melakukan ${action} untuk ${existing.student_name} (${newCompanyName})`
+    );
+
+    // Notify student leader and group members
+    const studentIds = Array.from(
+      new Set([existing.student_id, ...(existing.group_members || []).map((m) => m.id)])
+    );
+
+    const notifTitleMap: Record<typeof action, string> = {
+      CONFIRMED: 'Pendaftaran PKN Dikonfirmasi — Akses Pelaksana Aktif',
+      REJECTED: 'Pendaftaran PKN Ditolak',
+      REVISION_REQUIRED: 'Permintaan Perbaikan Pendaftaran PKN',
+      CANCELLED: 'Penempatan PKN Dibatalkan',
+      PLACEMENT_CHANGED: 'Perubahan Penempatan Instansi PKN',
+      UNDER_REVIEW: 'Pendaftaran PKN Sedang Diperiksa',
+    };
+
+    const notifType: 'success' | 'warning' | 'error' | 'info' =
+      action === 'CONFIRMED'
+        ? 'success'
+        : action === 'REJECTED' || action === 'CANCELLED'
+        ? 'error'
+        : action === 'REVISION_REQUIRED'
+        ? 'warning'
+        : 'info';
+
+    await Promise.all(
+      studentIds.map((uid) =>
+        this.createNotification({
+          user_id: uid,
+          title: notifTitleMap[action],
+          message:
+            action === 'CONFIRMED'
+              ? `Selamat! Pendaftaran PKN di ${newCompanyName} telah dikonfirmasi oleh Superadmin Prodi. Seluruh fitur Pelaksana PKN kini aktif.`
+              : cleanNotes || `Status pendaftaran PKN Anda di ${newCompanyName} diperbarui.`,
+          type: notifType,
+          action_url: action === 'CONFIRMED' ? '/daily_logs' : '/pkn_registration',
+        })
+      )
+    );
+
+    if (action === 'CONFIRMED' && updated.lecturer_id) {
+      await this.createNotification({
+        user_id: updated.lecturer_id,
+        title: 'Penugasan Dosen Pembimbing PKN',
+        message: `Anda ditugaskan membimbing ${updated.student_name} (${updated.student_nim}) di ${updated.company_name}.`,
+        type: 'info',
+        action_url: '/guidance',
+      });
+    }
+
+    this.notify('pkn_registrations');
+    return updated;
+  }
+
+  async updatePKNRegistration(id: string, updates: Partial<PKNRegistration>): Promise<PKNRegistration | null> {
+    const updated = await this.updatePKNRegistrationWithFallback(id, updates);
+    this.notify('pkn_registrations');
+    return updated;
+  }
+
+  private async assertConfirmedStudentPlacement(studentId: string): Promise<{
+    registration: PKNRegistration;
+    company: Company;
+  }> {
+    const [regs, companies] = await Promise.all([
+      this.getPKNRegistrations(),
+      this.getCompanies(),
+    ]);
+    const reg = getPrimaryStudentRegistration(studentId, regs, companies);
+    if (!reg || (reg.status !== 'approved' && reg.status !== 'completed')) {
+      throw new Error(
+        'Akses Pelaksana PKN Belum Tersedia: Pendaftaran PKN belum dikonfirmasi oleh Superadmin Prodi.'
+      );
+    }
+    const company = getVerifiedDirectoryCompany(reg.company_id, companies);
+    if (!company) {
+      throw new Error(
+        'Akses Pelaksana PKN Terkunci: Instansi penempatan belum terdaftar atau belum disetujui di Direktori Instansi.'
+      );
+    }
+    return { registration: reg, company };
   }
 
   // --- COMPANIES ---
@@ -538,14 +1070,27 @@ class DatabaseService {
   }
 
   async createDailyLog(log: Omit<DailyLog, 'id' | 'created_at' | 'updated_at'>): Promise<DailyLog> {
+    const { registration, company } = await this.assertConfirmedStudentPlacement(log.student_id);
+
     const newLog: DailyLog = {
       ...log,
+      registration_id: registration.id,
+      company_id: company.id,
+      company_name: company.name,
+      status: 'pending',
       id: this.generateId(),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase.from('daily_logs').insert([newLog]).select().single();
+    let { data, error } = await supabase.from('daily_logs').insert([newLog]).select().single();
+    if (error && (error.message.includes('company_id') || error.message.includes('company_name') || error.message.includes('schema cache'))) {
+      const { company_id: _cid, company_name: _cn, ...legacyLog } = newLog;
+      const retry = await supabase.from('daily_logs').insert([legacyLog]).select().single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error || !data) {
       throw new Error(error?.message || 'Gagal menyimpan jurnal harian ke Supabase.');
     }
@@ -553,14 +1098,56 @@ class DatabaseService {
     return data as DailyLog;
   }
 
-  async updateDailyLog(id: string, updates: Partial<DailyLog>): Promise<DailyLog | null> {
-    const payload = { ...updates, updated_at: new Date().toISOString() };
-    const { data, error } = await supabase
+  async updateDailyLog(
+    id: string,
+    updates: Partial<DailyLog>,
+    actor?: UserProfile | null
+  ): Promise<DailyLog | null> {
+    let sanitized: Partial<DailyLog> = { ...updates };
+
+    if (!actor || actor.role === 'mahasiswa') {
+      const targetStudentId = actor?.id || updates.student_id;
+      if (targetStudentId) {
+        const { registration, company } = await this.assertConfirmedStudentPlacement(targetStudentId);
+        const { data: current } = await supabase.from('daily_logs').select('*').eq('id', id).maybeSingle();
+        if (!current || (current as DailyLog).student_id !== targetStudentId) {
+          throw new Error('Anda tidak memiliki izin mengubah jurnal harian ini.');
+        }
+        if ((current as DailyLog).status === 'approved') {
+          throw new Error('Jurnal yang telah disetujui tidak dapat diubah.');
+        }
+        const {
+          student_id: _sid,
+          registration_id: _rid,
+          lecturer_feedback: _lf,
+          field_supervisor_feedback: _ff,
+          ...studentAllowed
+        } = sanitized;
+        sanitized = {
+          ...studentAllowed,
+          company_id: company.id,
+          company_name: company.name,
+          registration_id: registration.id,
+          status: 'pending',
+        };
+      }
+    }
+
+    const payload = { ...sanitized, updated_at: new Date().toISOString() };
+    let { data, error } = await supabase
       .from('daily_logs')
       .update(payload)
       .eq('id', id)
       .select()
       .maybeSingle();
+
+    if (error && (error.message.includes('company_id') || error.message.includes('company_name') || error.message.includes('schema cache'))) {
+      const { company_id: _cid, company_name: _cn, ...legacyPayload } = payload;
+      const retry = await supabase.from('daily_logs').update(legacyPayload).eq('id', id).select().maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) {
       throw new Error(error.message);
     }
@@ -568,7 +1155,18 @@ class DatabaseService {
     return (data as DailyLog) || null;
   }
 
-  async deleteDailyLog(id: string): Promise<boolean> {
+  async deleteDailyLog(id: string, actor?: UserProfile | null): Promise<boolean> {
+    if (actor?.role === 'mahasiswa') {
+      await this.assertConfirmedStudentPlacement(actor.id);
+      const { data: current } = await supabase.from('daily_logs').select('*').eq('id', id).maybeSingle();
+      if (!current || (current as DailyLog).student_id !== actor.id) {
+        throw new Error('Anda tidak memiliki izin menghapus jurnal ini.');
+      }
+      if ((current as DailyLog).status === 'approved') {
+        throw new Error('Jurnal yang sudah disetujui tidak dapat dihapus.');
+      }
+    }
+
     const { error } = await supabase.from('daily_logs').delete().eq('id', id);
     if (error) {
       throw new Error(error.message);
@@ -591,14 +1189,34 @@ class DatabaseService {
   }
 
   async createGuidanceSession(session: Omit<GuidanceSession, 'id' | 'created_at' | 'updated_at'>): Promise<GuidanceSession> {
+    const { registration, company } = await this.assertConfirmedStudentPlacement(session.student_id);
+    if (!registration.lecturer_id) {
+      throw new Error(
+        'Dosen pembimbing belum ditetapkan oleh Superadmin Prodi pada pendaftaran PKN Anda.'
+      );
+    }
+
     const newSession: GuidanceSession = {
       ...session,
+      registration_id: registration.id,
+      company_id: company.id,
+      company_name: company.name,
+      lecturer_id: registration.lecturer_id,
+      lecturer_name: registration.lecturer_name || session.lecturer_name || 'Dosen Pembimbing',
+      status: 'requested',
       id: this.generateId(),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase.from('guidance_sessions').insert([newSession]).select().single();
+    let { data, error } = await supabase.from('guidance_sessions').insert([newSession]).select().single();
+    if (error && (error.message.includes('company_id') || error.message.includes('company_name') || error.message.includes('schema cache'))) {
+      const { company_id: _cid, company_name: _cn, ...legacySession } = newSession;
+      const retry = await supabase.from('guidance_sessions').insert([legacySession]).select().single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error || !data) {
       throw new Error(error?.message || 'Gagal menyimpan pengajuan bimbingan ke Supabase.');
     }
@@ -634,13 +1252,26 @@ class DatabaseService {
   }
 
   async createPKNReport(rep: Omit<PKNReport, 'id' | 'created_at'>): Promise<PKNReport> {
+    const { registration, company } = await this.assertConfirmedStudentPlacement(rep.student_id);
+
     const newRep: PKNReport = {
       ...rep,
+      registration_id: registration.id,
+      company_id: company.id,
+      company_name: company.name,
+      status: 'submitted',
       id: this.generateId(),
       created_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase.from('pkn_reports').insert([newRep]).select().single();
+    let { data, error } = await supabase.from('pkn_reports').insert([newRep]).select().single();
+    if (error && (error.message.includes('company_id') || error.message.includes('company_name') || error.message.includes('schema cache'))) {
+      const { company_id: _cid, company_name: _cn, ...legacyRep } = newRep;
+      const retry = await supabase.from('pkn_reports').insert([legacyRep]).select().single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error || !data) {
       throw new Error(error?.message || 'Gagal menyimpan laporan PKN ke Supabase.');
     }
@@ -763,7 +1394,34 @@ class DatabaseService {
     return (data || []) as Assessment[];
   }
 
-  async saveAssessment(assessment: Omit<Assessment, 'id' | 'submitted_at'>): Promise<Assessment> {
+  async saveAssessment(
+    assessment: Omit<Assessment, 'id' | 'submitted_at'>,
+    actorRole?: UserProfile['role']
+  ): Promise<Assessment> {
+    if (actorRole === 'mahasiswa') {
+      throw new Error('Mahasiswa tidak memiliki wewenang untuk menginput atau mengubah nilai.');
+    }
+
+    const [regs, companies] = await Promise.all([
+      this.getPKNRegistrations(),
+      this.getCompanies(),
+    ]);
+    const reg = regs.find((r) => r.id === assessment.registration_id);
+    if (!reg || (reg.status !== 'approved' && reg.status !== 'completed')) {
+      throw new Error(
+        'Penilaian hanya dapat diberikan kepada mahasiswa dengan pendaftaran PKN yang telah dikonfirmasi Superadmin Prodi.'
+      );
+    }
+    const verifiedComp = getVerifiedDirectoryCompany(reg.company_id, companies);
+    if (!verifiedComp) {
+      throw new Error(
+        'Penilaian diblokir karena instansi penempatan belum disetujui di Direktori Instansi.'
+      );
+    }
+    if (!isStudentInRegistration(assessment.student_id, reg)) {
+      throw new Error('Identitas mahasiswa tidak cocok dengan pendaftaran PKN terkait.');
+    }
+
     const { data: existing } = await supabase
       .from('assessments')
       .select('id')

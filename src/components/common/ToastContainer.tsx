@@ -8,7 +8,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-md w-full pointer-events-none px-4 sm:px-0">
+    <div className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:right-5 z-50 flex flex-col gap-2 max-w-sm sm:max-w-md w-full mx-auto sm:mx-0 pointer-events-none">
       {toasts.map((toast) => {
         let Icon = Info;
         let borderClass = 'border-blue-200 dark:border-blue-800/60 bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400';
@@ -28,15 +28,15 @@ export const ToastContainer: React.FC = () => {
           <div
             key={toast.id}
             role="alert"
-            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border shadow-lg transition-all transform duration-200 translate-y-0 ${borderClass}`}
+            className={`pointer-events-auto flex items-start gap-2.5 p-3 sm:p-4 rounded-xl border shadow-lg transition-all transform duration-200 translate-y-0 ${borderClass}`}
           >
-            <Icon className="w-5 h-5 shrink-0 mt-0.5" />
+            <Icon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+              <h4 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
                 {toast.title}
               </h4>
               {toast.message && (
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
                   {toast.message}
                 </p>
               )}
@@ -46,7 +46,7 @@ export const ToastContainer: React.FC = () => {
               className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md transition-colors shrink-0"
               aria-label="Tutup notifikasi"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
         );

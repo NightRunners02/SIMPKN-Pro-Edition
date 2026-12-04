@@ -12,7 +12,8 @@ export type RegistrationStatus =
   | 'revision_required' 
   | 'approved' 
   | 'rejected'
-  | 'completed';
+  | 'completed'
+  | 'cancelled';
 
 export type LogStatus = 
   | 'pending' 
@@ -121,6 +122,7 @@ export interface PKNRegistration {
   contact_phone: string;
   start_date: string;
   end_date: string;
+  period_label?: string | null;
   krs_url?: string;
   proposal_url?: string;
   acceptance_letter_url?: string;
@@ -129,14 +131,46 @@ export interface PKNRegistration {
   notes?: string;
   status: RegistrationStatus;
   admin_notes?: string;
+  rejection_reason?: string | null;
   lecturer_id?: string;
   lecturer_name?: string;
   field_supervisor_id?: string;
   field_supervisor_name?: string;
+  confirmed_at?: string | null;
+  confirmed_by?: string | null;
+  confirmed_by_name?: string | null;
   submitted_at: string;
   approved_at?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type PKNHistoryAction =
+  | 'DRAFT_SAVED'
+  | 'SUBMITTED'
+  | 'RESUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'CONFIRMED'
+  | 'REJECTED'
+  | 'REVISION_REQUIRED'
+  | 'CANCELLED'
+  | 'PLACEMENT_CHANGED';
+
+export interface PKNRegistrationHistory {
+  id: string;
+  registration_id: string;
+  action: PKNHistoryAction;
+  previous_status?: string | null;
+  new_status?: string | null;
+  previous_company_id?: string | null;
+  previous_company_name?: string | null;
+  new_company_id?: string | null;
+  new_company_name?: string | null;
+  notes?: string | null;
+  acted_by?: string | null;
+  acted_by_name?: string | null;
+  acted_by_role?: string | null;
+  created_at: string;
 }
 
 export interface MBKMProgram {
@@ -179,6 +213,8 @@ export interface DailyLog {
   id: string;
   student_id: string;
   registration_id: string;
+  company_id?: string | null;
+  company_name?: string | null;
   date: string;
   start_time: string;
   end_time: string;
@@ -203,6 +239,8 @@ export interface GuidanceSession {
   lecturer_id: string;
   lecturer_name: string;
   registration_id: string;
+  company_id?: string | null;
+  company_name?: string | null;
   requested_date: string;
   scheduled_at?: string;
   topic: string;
@@ -221,6 +259,8 @@ export interface PKNReport {
   student_name: string;
   student_nim: string;
   registration_id: string;
+  company_id?: string | null;
+  company_name?: string | null;
   version: number;
   title: string;
   report_file_url: string;

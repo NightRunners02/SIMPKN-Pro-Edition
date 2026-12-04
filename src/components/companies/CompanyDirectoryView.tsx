@@ -11,12 +11,13 @@ import {
   Search,
   Filter,
   Plus,
-  Globe,
   Mail,
   Phone,
   MapPin,
   Star,
   CheckCircle2,
+  XCircle,
+  Clock,
   Trash2,
   Edit2,
   ExternalLink
@@ -29,6 +30,7 @@ export const CompanyDirectoryView: React.FC = () => {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [sectorFilter, setSectorFilter] = useState('all');
+  const [verificationFilter, setVerificationFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 6;
 
@@ -45,11 +47,13 @@ export const CompanyDirectoryView: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [description, setDescription] = useState('');
   const [isRecommended, setIsRecommended] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState<'verified' | 'pending' | 'rejected'>('verified');
 
   // Delete Confirm
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const isAdmin = role === 'admin_pkn' || role === 'super_admin';
+  const isSuperAdmin = role === 'super_admin';
 
   const loadCompanies = async () => {
     const list = await dbService.getCompanies();
@@ -74,6 +78,7 @@ export const CompanyDirectoryView: React.FC = () => {
     setPhone('');
     setDescription('');
     setIsRecommended(false);
+    setVerificationStatus(isAdmin ? 'verified' : 'pending');
     setShowModal(true);
   };
 
@@ -89,6 +94,7 @@ export const CompanyDirectoryView: React.FC = () => {
     setPhone(comp.phone);
     setDescription(comp.description);
     setIsRecommended(comp.is_recommended);
+    setVerificationStatus(comp.verification_status);
     setShowModal(true);
   };
 
@@ -111,6 +117,7 @@ export const CompanyDirectoryView: React.FC = () => {
         phone,
         description,
         is_recommended: isRecommended,
+        verification_status: isAdmin ? verificationStatus : editingCompany.verification_status,
       });
       if (user) {
         dbService.logActivity(user.id, user.full_name, user.role, 'UPDATE_COMPANY', 'company', editingCompany.id, `Memperbarui profil mitra: ${name}`);
@@ -135,10 +142,45 @@ export const CompanyDirectoryView: React.FC = () => {
       if (user) {
         dbService.logActivity(user.id, user.full_name, user.role, 'CREATE_COMPANY', 'company', created.id, `Menambahkan instansi baru: ${name}`);
       }
-      showToast('success', 'Instansi Ditambahkan', isAdmin ? 'Data mitra resmi berhasil ditambahkan.' : 'Instansi diajukan dan menunggu verifikasi admin.');
+      showToast('success', 'Instansi Ditambahkan', isAdmin ? 'Data mitra resmi berhasil ditambahkan.' : 'Instansi diajukan dan menunggu persetujuan Superadmin Prodi.');
     }
 
     setShowModal(false);
+    loadCompanies();
+  };
+
+  const handleVerifyCompany = async (comp: Company, status: 'verified' | 'rejected') => {
+    if (!isAdmin || !user) return;
+    await dbService.updateCompany(comp.id, {
+      verification_status: status,
+      is_active: status === 'verified',
+    });
+    if (comp.created_by) {
+      await dbService.createNotification({
+        user_id: comp.created_by,
+        title: status === 'verified' ? 'Usulan Instansi Disetujui' : 'Usulan Instansi Ditolak',
+        message:
+          status === 'verified'
+            ? `Instansi ${comp.name} telah disetujui di Direktori Instansi dan kini dapat dipilih pada pendaftaran PKN.`
+            : `Usulan instansi ${comp.name} belum disetujui di Direktori Instansi.`,
+        type: status === 'verified' ? 'success' : 'error',
+        action_url: '/companies',
+      });
+    }
+    dbService.logActivity(
+      user.id,
+      user.full_name,
+      user.role,
+      status === 'verified' ? 'VERIFY_COMPANY' : 'REJECT_COMPANY',
+      'company',
+      comp.id,
+      `${user.full_name} mengubah status verifikasi instansi ${comp.name} menjadi ${status}`
+    );
+    showToast(
+      status === 'verified' ? 'success' : 'info',
+      status === 'verified' ? 'Instansi Disetujui' : 'Instansi Ditolak',
+      `${comp.name} diperbarui menjadi ${status === 'verified' ? 'Disetujui' : 'Ditolak'}.`
+    );
     loadCompanies();
   };
 
@@ -153,6 +195,9 @@ export const CompanyDirectoryView: React.FC = () => {
   // Filter & Search
   const filtered = companies.filter((c) => {
     if (sectorFilter !== 'all' && !c.industry_sector.toLowerCase().includes(sectorFilter.toLowerCase())) {
+      return false;
+    }
+    if (verificationFilter !== 'all' && c.verification_status !== verificationFilter) {
       return false;
     }
     if (searchTerm) {
@@ -207,8 +252,21 @@ export const CompanyDirectoryView: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <Filter className="w-3.5 h-3.5 text-slate-400" />
+          <select
+            value={verificationFilter}
+            onChange={(e) => {
+              setVerificationFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+          >
+            <option value="all">Semua Status Verifikasi</option>
+            <option value="verified">Disetujui (Aktif)</option>
+            <option value="pending">Menunggu Persetujuan</option>
+            <option value="rejected">Ditolak</option>
+          </select>
           <select
             value={sectorFilter}
             onChange={(e) => {
@@ -257,6 +315,26 @@ export const CompanyDirectoryView: React.FC = () => {
                 )}
               </div>
 
+              {/* Status Verifikasi Direktori Instansi */}
+              <div className="flex items-center gap-2 text-[11px]">
+                {comp.verification_status === 'verified' && comp.is_active ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Instansi Disetujui</span>
+                  </span>
+                ) : comp.verification_status === 'rejected' ? (
+                  <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 font-semibold">
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Tidak Disetujui</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Menunggu Verifikasi Prodi</span>
+                  </span>
+                )}
+              </div>
+
               <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed">
                 {comp.description}
               </p>
@@ -277,7 +355,7 @@ export const CompanyDirectoryView: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               {comp.website ? (
                 <a
                   href={comp.website}
@@ -289,11 +367,31 @@ export const CompanyDirectoryView: React.FC = () => {
                   <ExternalLink className="w-3 h-3" />
                 </a>
               ) : (
-                <span className="text-[11px] text-slate-400 font-mono">Mitra Terdaftar</span>
+                <span className="text-[11px] text-slate-400 font-mono">
+                  {comp.verification_status === 'verified' ? 'Mitra Terdaftar' : 'Usulan Mahasiswa'}
+                </span>
               )}
 
-              {isAdmin && (
+              {(isSuperAdmin || isAdmin) && (
                 <div className="flex items-center gap-1">
+                  {comp.verification_status !== 'verified' && (
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyCompany(comp, 'verified')}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                    >
+                      Setujui
+                    </button>
+                  )}
+                  {comp.verification_status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyCompany(comp, 'rejected')}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 rounded-lg transition-colors"
+                    >
+                      Tolak
+                    </button>
+                  )}
                   <button
                     onClick={() => openEditModal(comp)}
                     className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md transition-colors"
@@ -443,17 +541,35 @@ export const CompanyDirectoryView: React.FC = () => {
           </div>
 
           {isAdmin && (
-            <div className="flex items-center gap-2 pt-1">
-              <input
-                type="checkbox"
-                id="isRec"
-                checked={isRecommended}
-                onChange={(e) => setIsRecommended(e.target.checked)}
-                className="rounded-sm border-slate-300 text-slate-900 focus:ring-slate-500"
-              />
-              <label htmlFor="isRec" className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                Tandai sebagai Mitra Rekomendasi Unggulan Prodi
-              </label>
+            <div className="space-y-3 pt-1">
+              {editingCompany && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Status Verifikasi Direktori
+                  </label>
+                  <select
+                    value={verificationStatus}
+                    onChange={(e) => setVerificationStatus(e.target.value as 'verified' | 'pending' | 'rejected')}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="verified">Disetujui (Verified)</option>
+                    <option value="pending">Menunggu Verifikasi (Pending)</option>
+                    <option value="rejected">Ditolak (Rejected)</option>
+                  </select>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isRec"
+                  checked={isRecommended}
+                  onChange={(e) => setIsRecommended(e.target.checked)}
+                  className="rounded-sm border-slate-300 text-slate-900 focus:ring-slate-500"
+                />
+                <label htmlFor="isRec" className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Tandai sebagai Mitra Rekomendasi Unggulan Prodi
+                </label>
+              </div>
             </div>
           )}
 

@@ -5,31 +5,37 @@ import { dbService } from '../../services/db';
 import {
   Assessment,
   AssessmentComponent,
-  PKNRegistration,
-  UserProfile
+  Company,
+  PKNRegistration
 } from '../../types/database';
+import {
+  evaluateStudentPKNAccess,
+  getVerifiedDirectoryCompany,
+  isStudentInRegistration
+} from '../../utils/pknAccess';
+import { PelaksanaAccessGate } from '../pkn/PelaksanaAccessGate';
+import { StatusBadge } from '../common/StatusBadge';
 import { Modal } from '../common/Modal';
 import {
-  CheckSquare,
-  Award,
-  Calculator,
   UserCheck,
   Building2,
-  FileText,
-  AlertCircle,
-  Save,
-  CheckCircle2,
   Plus,
   Trash2
 } from 'lucide-react';
 
-export const AssessmentsView: React.FC = () => {
+interface AssessmentsViewProps {
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const AssessmentsView: React.FC<AssessmentsViewProps> = ({ onNavigateTab }) => {
   const { user, role } = useAuth();
   const { showToast } = useNotifications();
 
   const [registrations, setRegistrations] = useState<PKNRegistration[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [components, setComponents] = useState<AssessmentComponent[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Assessment Input Modal
   const [showModal, setShowModal] = useState(false);
@@ -52,15 +58,18 @@ export const AssessmentsView: React.FC = () => {
   const isMahasiswa = role === 'mahasiswa';
 
   const loadData = async () => {
-    const [allRegs, allComps, allAssess] = await Promise.all([
+    const [allRegs, allComps, allAssess, allCompanies] = await Promise.all([
       dbService.getPKNRegistrations(),
       dbService.getAssessmentComponents(),
       dbService.getAssessments(),
+      dbService.getCompanies(),
     ]);
 
     setRegistrations(allRegs);
     setComponents(allComps);
     setAssessments(allAssess);
+    setCompanies(allCompanies);
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -68,14 +77,25 @@ export const AssessmentsView: React.FC = () => {
     const unsubAssess = dbService.subscribe('assessments', loadData);
     const unsubRegs = dbService.subscribe('pkn_registrations', loadData);
     const unsubComps = dbService.subscribe('assessment_components', loadData);
+    const unsubCompanies = dbService.subscribe('companies', loadData);
     return () => {
       unsubAssess();
       unsubRegs();
       unsubComps();
+      unsubCompanies();
     };
   }, []);
 
+  const studentAccess = isMahasiswa
+    ? evaluateStudentPKNAccess(user?.id, registrations, companies)
+    : null;
+
   const openAssessmentModal = (reg: PKNRegistration) => {
+    if (isMahasiswa) return;
+    if ((reg.status !== 'approved' && reg.status !== 'completed') || !getVerifiedDirectoryCompany(reg.company_id, companies)) {
+      showToast('error', 'Penilaian Terkunci', 'Mahasiswa hanya dapat dinilai setelah pendaftaran dikonfirmasi Superadmin Prodi dan instansi disetujui.');
+      return;
+    }
     setSelectedReg(reg);
     const evaluatorRole = isPL ? 'pembimbing_lapangan' : 'dosen';
     const existing = assessments.find(a => a.registration_id === reg.id && a.evaluator_role === evaluatorRole);
@@ -116,24 +136,27 @@ export const AssessmentsView: React.FC = () => {
 
   const handleSaveAssessment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedReg || !user) return;
+    if (!selectedReg || !user || isMahasiswa) return;
 
     const evaluatorRole = isPL ? 'pembimbing_lapangan' : 'dosen';
     const totalScore = parseFloat(calculateSubtotal().toFixed(2));
 
     try {
-      await dbService.saveAssessment({
-        registration_id: selectedReg.id,
-        student_id: selectedReg.student_id,
-        student_name: selectedReg.student_name,
-        student_nim: selectedReg.student_nim,
-        evaluator_id: user.id,
-        evaluator_name: user.full_name,
-        evaluator_role: evaluatorRole,
-        scores,
-        total_score: totalScore,
-        notes,
-      });
+      await dbService.saveAssessment(
+        {
+          registration_id: selectedReg.id,
+          student_id: selectedReg.student_id,
+          student_name: selectedReg.student_name,
+          student_nim: selectedReg.student_nim,
+          evaluator_id: user.id,
+          evaluator_name: user.full_name,
+          evaluator_role: evaluatorRole,
+          scores,
+          total_score: totalScore,
+          notes,
+        },
+        role || undefined
+      );
 
       await dbService.createNotification({
         user_id: selectedReg.student_id,
@@ -197,29 +220,46 @@ export const AssessmentsView: React.FC = () => {
     return 'E';
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Sistem Penilaian Terpadu PKN & Rekapitulasi Nilai
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Integrasi nilai Dosen Pembimbing (50%) dan Nilai Pembimbing Lapangan Industri (50%)
-          </p>
-        </div>
+  const displayedRegistrations = registrations.filter((r) => {
+    if (isMahasiswa) {
+      return (
+        studentAccess?.isUnlocked &&
+        r.id === studentAccess.registration?.id &&
+        isStudentInRegistration(user?.id, r)
+      );
+    }
+    return true;
+  });
 
-        {isAdmin && (
-          <button
-            onClick={() => setShowCompModal(true)}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Komponen Nilai</span>
-          </button>
-        )}
-      </div>
+  return (
+    <PelaksanaAccessGate
+      registrations={registrations}
+      companies={companies}
+      loading={loading}
+      onNavigateToRegistration={() => onNavigateTab?.('pkn_registration')}
+    >
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Sistem Penilaian Terpadu PKN & Rekapitulasi Nilai
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Integrasi nilai Dosen Pembimbing (50%) dan Nilai Pembimbing Lapangan Industri (50%)
+            </p>
+          </div>
+
+          {isAdmin && (
+            <button
+              onClick={() => setShowCompModal(true)}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Komponen Nilai</span>
+            </button>
+          )}
+        </div>
 
       {/* Assessment Components Breakdown Info */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -327,11 +367,12 @@ export const AssessmentsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {registrations
-                .filter(r => !isMahasiswa || r.student_id === user?.id)
-                .map((r) => {
+              {displayedRegistrations.map((r) => {
                   const dosenAssess = assessments.find(a => a.registration_id === r.id && a.evaluator_role === 'dosen');
                   const plAssess = assessments.find(a => a.registration_id === r.id && a.evaluator_role === 'pembimbing_lapangan');
+                  const isPlacementConfirmed =
+                    (r.status === 'approved' || r.status === 'completed') &&
+                    Boolean(getVerifiedDirectoryCompany(r.company_id, companies));
 
                   const dosenScore = dosenAssess ? Number(dosenAssess.total_score) : null;
                   const plScore = plAssess ? Number(plAssess.total_score) : null;
@@ -358,7 +399,10 @@ export const AssessmentsView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
-                        {r.company_name}
+                        <span className="block font-medium">{r.company_name}</span>
+                        {!isMahasiswa && (
+                          <StatusBadge status={r.status} context="registration" />
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-center font-mono font-medium">
                         {dosenScore !== null ? (
@@ -384,12 +428,23 @@ export const AssessmentsView: React.FC = () => {
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         {isEvaluator && !isMahasiswa && (
-                          <button
-                            onClick={() => openAssessmentModal(r)}
-                            className="px-3 py-1.5 text-[11px] font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 transition-colors shadow-xs"
-                          >
-                            Input Skor
-                          </button>
+                          isPlacementConfirmed ? (
+                            <button
+                              onClick={() => openAssessmentModal(r)}
+                              className="px-3 py-1.5 text-[11px] font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 transition-colors shadow-xs"
+                            >
+                              Input Skor
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              Menunggu Konfirmasi Prodi
+                            </span>
+                          )
+                        )}
+                        {isMahasiswa && (
+                          <span className="text-[11px] text-slate-400 font-mono">
+                            Hanya Lihat
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -597,6 +652,7 @@ export const AssessmentsView: React.FC = () => {
           </div>
         </form>
       </Modal>
-    </div>
+      </div>
+    </PelaksanaAccessGate>
   );
 };

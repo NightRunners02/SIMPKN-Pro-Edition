@@ -1,21 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { dbService } from '../../services/db';
-import { PKNRegistration, DailyLog, GuidanceSession, PKNReport, Certificate, Announcement } from '../../types/database';
+import { PKNRegistration, DailyLog, GuidanceSession, PKNReport, Certificate, Announcement, Company } from '../../types/database';
+import { evaluateStudentPKNAccess } from '../../utils/pknAccess';
 import { StatusBadge } from '../common/StatusBadge';
 import {
-  FileText,
-  Building2,
-  CalendarDays,
-  Award,
   CheckCircle2,
   Clock,
   ArrowRight,
-  Sparkles,
-  BookOpen,
-  UserCheck,
-  AlertCircle,
-  ExternalLink
+  Lock,
+  ShieldCheck
 } from 'lucide-react';
 
 interface MahasiswaDashboardProps {
@@ -24,18 +18,19 @@ interface MahasiswaDashboardProps {
 
 export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNavigateTab }) => {
   const { user } = useAuth();
-  const [activeReg, setActiveReg] = useState<PKNRegistration | null>(null);
+  const [registrations, setRegistrations] = useState<PKNRegistration[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
   const [guidances, setGuidances] = useState<GuidanceSession[]>([]);
   const [reports, setReports] = useState<PKNReport[]>([]);
   const [certificate, setCertificate] = useState<Certificate | null>(null);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
     if (!user) return;
-    const [regs, allLogs, allGuidances, allReports, allCerts, allAnnounce] = await Promise.all([
+    const [regs, comps, allLogs, allGuidances, allReports, allCerts, allAnnounce] = await Promise.all([
       dbService.getPKNRegistrations(),
+      dbService.getCompanies(),
       dbService.getDailyLogs(user.id),
       dbService.getGuidanceSessions(user.id),
       dbService.getPKNReports(user.id),
@@ -43,30 +38,31 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
       dbService.getAnnouncements(),
     ]);
 
-    const myReg =
-      regs.find(
-        (r) => r.student_id === user.id || (r.group_members || []).some((m) => m.id === user.id)
-      ) || null;
-    setActiveReg(myReg);
+    setRegistrations(regs);
+    setCompanies(comps);
     setLogs(allLogs);
     setGuidances(allGuidances);
     setReports(allReports);
     setCertificate(allCerts.find(c => c.student_id === user.id) || null);
     setAnnouncements(allAnnounce);
-    setLoading(false);
   };
 
   useEffect(() => {
     loadData();
     const unsubReg = dbService.subscribe('pkn_registrations', loadData);
+    const unsubComps = dbService.subscribe('companies', loadData);
     const unsubLogs = dbService.subscribe('daily_logs', loadData);
     const unsubReps = dbService.subscribe('pkn_reports', loadData);
     return () => {
       unsubReg();
+      unsubComps();
       unsubLogs();
       unsubReps();
     };
   }, [user]);
+
+  const access = evaluateStudentPKNAccess(user?.id, registrations, companies);
+  const activeReg = access.registration;
 
   // Activity progress calculation
   const approvedLogsCount = logs.filter(l => l.status === 'approved').length;
@@ -75,11 +71,36 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
 
   // Stages for the Progress Tracker
   const stages = [
-    { id: 1, name: 'Pendaftaran', isDone: Boolean(activeReg), current: activeReg && activeReg.status === 'submitted' },
-    { id: 2, name: 'Verifikasi & Pembimbing', isDone: Boolean(activeReg && (activeReg.status === 'approved' || activeReg.status === 'completed')), current: activeReg?.status === 'under_review' },
-    { id: 3, name: 'Jurnal & Bimbingan', isDone: approvedLogsCount >= 10, current: activeReg?.status === 'approved' && approvedLogsCount < 10 },
-    { id: 4, name: 'Laporan Akhir', isDone: latestReport?.status === 'approved', current: latestReport && latestReport.status !== 'approved' },
-    { id: 5, name: 'Penilaian & Selesai', isDone: Boolean(certificate), current: activeReg?.status === 'completed' && !certificate },
+    {
+      id: 1,
+      name: 'Pendaftaran Dikirim',
+      isDone: Boolean(activeReg && activeReg.status !== 'draft'),
+      current: !activeReg || activeReg.status === 'draft' || activeReg.status === 'revision_required',
+    },
+    {
+      id: 2,
+      name: 'Konfirmasi Superadmin Prodi',
+      isDone: access.isUnlocked,
+      current: Boolean(activeReg && (activeReg.status === 'submitted' || activeReg.status === 'under_review')),
+    },
+    {
+      id: 3,
+      name: 'Jurnal & Bimbingan',
+      isDone: access.isUnlocked && approvedLogsCount >= 10,
+      current: access.isUnlocked && approvedLogsCount < 10,
+    },
+    {
+      id: 4,
+      name: 'Laporan Akhir',
+      isDone: access.isUnlocked && latestReport?.status === 'approved',
+      current: access.isUnlocked && Boolean(latestReport && latestReport.status !== 'approved'),
+    },
+    {
+      id: 5,
+      name: 'Penilaian & Selesai',
+      isDone: Boolean(certificate),
+      current: activeReg?.status === 'completed' && !certificate,
+    },
   ];
 
   return (
@@ -111,20 +132,20 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
           </div>
 
           <div className="flex items-center gap-2">
-            {!activeReg ? (
-              <button
-                onClick={() => onNavigateTab('pkn_registration')}
-                className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs"
-              >
-                <span>Daftar PKN Sekarang</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
+            {access.isUnlocked ? (
               <button
                 onClick={() => onNavigateTab('daily_logs')}
                 className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs"
               >
                 <span>Tulis Jurnal Harian</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                onClick={() => onNavigateTab('pkn_registration')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-2 shadow-xs"
+              >
+                <span>{activeReg ? 'Cek Status Pendaftaran' : 'Daftar PKN Sekarang'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
@@ -134,9 +155,21 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
 
       {/* 2. Progress Tracker Workflow */}
       <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
-        <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-4">
-          Tahapan Alur Pelaksanaan PKN
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+            Tahapan Alur Pelaksanaan PKN
+          </h3>
+          <span
+            className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-md border ${
+              access.isUnlocked
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+            }`}
+          >
+            {access.isUnlocked ? <ShieldCheck className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+            <span>Akses Pelaksana PKN: {access.isUnlocked ? 'Aktif' : 'Terkunci'}</span>
+          </span>
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {stages.map((stg) => (
             <div
@@ -171,14 +204,14 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Status PKN Aktif */}
         <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Status Aktivitas PKN
             </span>
             {activeReg ? (
-              <StatusBadge status={activeReg.status} />
+              <StatusBadge status={activeReg.status} context="registration" />
             ) : (
-              <span className="text-xs text-slate-400">Belum Mengajukan</span>
+              <span className="text-xs text-slate-400">Belum Mendaftar</span>
             )}
           </div>
 
@@ -187,10 +220,10 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
               <div>
                 <span className="text-xs text-slate-400 block">Instansi / Perusahaan:</span>
                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 block">
-                  {activeReg.company_name}
+                  {access.verifiedCompany?.name || activeReg.company_name}
                 </span>
                 <span className="text-xs text-slate-500 block truncate mt-0.5">
-                  {activeReg.company_address}
+                  {access.verifiedCompany?.address || activeReg.company_address}
                 </span>
               </div>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
@@ -199,6 +232,11 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
                   {activeReg.start_date} s/d {activeReg.end_date}
                 </span>
               </div>
+              {!access.isUnlocked && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-2.5 py-2 leading-relaxed">
+                  {access.reason}
+                </p>
+              )}
             </div>
           ) : (
             <div className="py-4 text-center">
@@ -222,7 +260,7 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
             <div>
               <span className="text-[11px] text-slate-400 block">Dosen Pembimbing Akademik:</span>
               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 block">
-                {activeReg?.lecturer_name || 'Menunggu penugasan admin'}
+                {activeReg?.lecturer_name || 'Menunggu konfirmasi Superadmin Prodi'}
               </span>
             </div>
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -247,13 +285,13 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
           </span>
           <div className="grid grid-cols-2 gap-3 text-center">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
-              <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
+              <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 block tabular-nums">
                 {approvedLogsCount}
               </span>
               <span className="text-[11px] text-slate-500 block">Jurnal Disetujui</span>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
-              <span className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 block">
+              <span className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 block tabular-nums">
                 {pendingLogsCount}
               </span>
               <span className="text-[11px] text-slate-500 block">Menunggu Review</span>
@@ -280,10 +318,10 @@ export const MahasiswaDashboard: React.FC<MahasiswaDashboardProps> = ({ onNaviga
               Jurnal Kegiatan Harian Terbaru
             </h3>
             <button
-              onClick={() => onNavigateTab('daily_logs')}
+              onClick={() => onNavigateTab(access.isUnlocked ? 'daily_logs' : 'pkn_registration')}
               className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1"
             >
-              <span>Lihat Semua</span>
+              <span>{access.isUnlocked ? 'Lihat Semua' : 'Buka Pendaftaran'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
