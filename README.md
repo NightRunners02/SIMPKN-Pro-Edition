@@ -19,16 +19,16 @@ Platform manajemen akademik terintegrasi untuk mengelola seluruh siklus **Prakti
 
 ## Daftar Isi
 
-- [Tentang Aplikasi](#-tentang-aplikasi)
-- [Fitur Utama](#-fitur-utama)
-- [Hak Akses & Peran Pengguna (RBAC)](#-hak-akses--peran-pengguna-rbac)
-- [Arsitektur & Teknologi](#-arsitektur--teknologi)
-- [Skema Database & Storage Supabase](#-skema-database--storage-supabase)
-- [Struktur Direktori (Per Modul Sidebar)](#-struktur-direktori-per-modul-sidebar)
-- [Instalasi & Pengembangan Lokal](#-instalasi--pengembangan-lokal)
-- [Panduan Deploy ke Vercel](#-panduan-deploy-ke-vercel)
-- [Skrip NPM](#-skrip-npm)
-- [Daftar Pustaka](#-daftar-pustaka)
+- [Tentang Aplikasi](#tentang-aplikasi)
+- [Fitur Utama](#fitur-utama)
+- [Hak Akses & Peran Pengguna (RBAC)](#hak-akses--peran-pengguna-rbac)
+- [Arsitektur & Teknologi](#arsitektur--teknologi)
+- [Skema Database & Storage Supabase](#skema-database--storage-supabase)
+- [Struktur Direktori (Per Modul Sidebar)](#struktur-direktori-per-modul-sidebar)
+- [Instalasi & Pengembangan Lokal](#instalasi--pengembangan-lokal)
+- [Panduan Deploy ke Vercel](#panduan-deploy-ke-vercel)
+- [Skrip NPM](#skrip-npm)
+- [Daftar Pustaka](#daftar-pustaka)
 
 ---
 
@@ -200,10 +200,7 @@ Proyek ini sudah dikonfigurasi untuk langsung berjalan di **Vercel** melalui [`v
    - `VITE_SUPABASE_URL` — URL proyek Supabase (`https://ravyjxtnrzvbcwpfumea.supabase.co`)
    - `VITE_SUPABASE_ANON_KEY` — Public `anon` key Supabase *(jangan gunakan `service_role` key pada frontend)*
    > *Catatan*: Build Vite juga mendukung variabel bawaan integrasi Supabase-Vercel seperti `NEXT_PUBLIC_SUPABASE_URL` / `SUPABASE_URL` serta membersihkan tanda kutip maupun akhiran `/rest/v1/` secara otomatis.
-3. Deploy proyek. Setelah selesai, verifikasi konektivitas database dari server Vercel dengan mengakses:
-   ```text
-   https://<domain-vercel-anda>/api/health
-   ```
+3. Deploy proyek. Setelah selesai, verifikasi konektivitas database dari server Vercel dengan membuka endpoint [https://simpkn-pro-edition.vercel.app/api/health](https://simpkn-pro-edition.vercel.app/api/health) (`https://<domain-vercel-anda>/api/health`).
    Respons `{"ok": true, ...}` menandakan Vercel terhubung penuh ke database Supabase.
 
 ---
