@@ -1,0 +1,1 @@
+export { PKNRegistrationView } from './PKNRegistrationView';

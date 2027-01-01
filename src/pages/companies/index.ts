@@ -1,0 +1,1 @@
+export { CompanyDirectoryView } from './CompanyDirectoryView';

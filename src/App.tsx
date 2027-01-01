@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { NotificationProvider } from './context/NotificationContext';
@@ -8,42 +8,83 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { dbService } from './services/db';
 import { applyDocumentFavicon, getCachedFaviconUrl } from './utils/favicon';
 
-// Dashboards
-import { MahasiswaDashboard } from './components/dashboard/MahasiswaDashboard';
-import { DosenDashboard } from './components/dashboard/DosenDashboard';
-import { PembimbingLapanganDashboard } from './components/dashboard/PembimbingLapanganDashboard';
-import { AdminDashboard } from './components/dashboard/AdminDashboard';
-import { SuperAdminDashboard } from './components/dashboard/SuperAdminDashboard';
+// Sidebar Page Modules (1 folder per sidebar menu)
+import {
+  MahasiswaDashboard,
+  DosenDashboard,
+  PembimbingLapanganDashboard,
+  AdminDashboard,
+  SuperAdminDashboard,
+} from './pages/dashboard';
+import { PKNRegistrationView } from './pages/pkn_registration';
+import { CompanyDirectoryView } from './pages/companies';
+import { DailyLogsView } from './pages/daily_logs';
+import { GuidanceView } from './pages/guidance';
+import { ReportsView } from './pages/reports';
+import { AssessmentsView } from './pages/assessments';
+import { MBKMProgramsView } from './pages/mbkm_programs';
+import { CourseConversionView } from './pages/course_conversions';
+import { DocumentCenterView } from './pages/documents';
+import { CertificateView } from './pages/certificates';
+import { AnnouncementsView } from './pages/announcements';
+import { ExportReportsView } from './pages/reports_export';
+import { AdminManagementView } from './pages/admin_management';
+import { ActivityLogsView } from './pages/activity_logs';
+import { SystemSettingsView } from './pages/system_settings';
+import { ProfileSettingsView } from './pages/profile_settings';
 
-// Feature Views
-import { PKNRegistrationView } from './components/pkn/PKNRegistrationView';
-import { CompanyDirectoryView } from './components/companies/CompanyDirectoryView';
-import { DailyLogsView } from './components/daily-logs/DailyLogsView';
-import { GuidanceView } from './components/guidance/GuidanceView';
-import { ReportsView } from './components/reports/ReportsView';
-import { AssessmentsView } from './components/assessments/AssessmentsView';
-import { MBKMProgramsView } from './components/mbkm/MBKMProgramsView';
-import { CourseConversionView } from './components/mbkm/CourseConversionView';
-import { DocumentCenterView } from './components/documents/DocumentCenterView';
-import { CertificateView } from './components/certificates/CertificateView';
-import { AnnouncementsView } from './components/announcements/AnnouncementsView';
-import { ExportReportsView } from './components/reports/ExportReportsView';
-import { AdminManagementView } from './components/admin/AdminManagementView';
-import { ActivityLogsView } from './components/logs/ActivityLogsView';
-import { SystemSettingsView } from './components/settings/SystemSettingsView';
-import { ProfileSettingsView } from './components/settings/ProfileSettingsView';
+const VALID_SIDEBAR_TABS = new Set([
+  'dashboard',
+  'pkn_registration',
+  'companies',
+  'daily_logs',
+  'guidance',
+  'reports',
+  'assessments',
+  'mbkm_programs',
+  'course_conversions',
+  'documents',
+  'certificates',
+  'announcements',
+  'reports_export',
+  'admin_management',
+  'activity_logs',
+  'system_settings',
+  'profile_settings',
+]);
+
+function resolveTabFromLocation(): string {
+  if (typeof window === 'undefined') return 'dashboard';
+  const queryTab = new URLSearchParams(window.location.search).get('tab');
+  const rawPath = window.location.pathname.replace(/^\/+/, '').split('/')[0];
+  const candidate = (queryTab || rawPath || 'dashboard').replace(/-/g, '_').toLowerCase();
+  return VALID_SIDEBAR_TABS.has(candidate) ? candidate : 'dashboard';
+}
 
 const MainApp: React.FC = () => {
   const { user, role, isLoading } = useAuth();
-  const [currentTab, setCurrentTab] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const pathTab = window.location.pathname.replace(/^\/+/, '').split('/')[0];
-      const queryTab = new URLSearchParams(window.location.search).get('tab');
-      return queryTab || pathTab || 'dashboard';
-    }
-    return 'dashboard';
-  });
+  const [currentTab, setCurrentTabState] = useState<string>(resolveTabFromLocation);
   const [isSqlModalOpen, setIsSqlModalOpen] = useState<boolean>(false);
+
+  const navigateTab = useCallback((tab: string) => {
+    const normalized = VALID_SIDEBAR_TABS.has(tab) ? tab : 'dashboard';
+    setCurrentTabState(normalized);
+
+    if (typeof window !== 'undefined') {
+      const targetPath = normalized === 'dashboard' ? '/dashboard' : `/${normalized}`;
+      if (window.location.pathname !== targetPath || window.location.search) {
+        window.history.pushState({ tab: normalized }, '', targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentTabState(resolveTabFromLocation());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     const cached = getCachedFaviconUrl();
@@ -86,16 +127,16 @@ const MainApp: React.FC = () => {
   const renderDashboard = () => {
     switch (role) {
       case 'dosen_pembimbing':
-        return <DosenDashboard onNavigateTab={setCurrentTab} />;
+        return <DosenDashboard onNavigateTab={navigateTab} />;
       case 'pembimbing_lapangan':
-        return <PembimbingLapanganDashboard onNavigateTab={setCurrentTab} />;
+        return <PembimbingLapanganDashboard onNavigateTab={navigateTab} />;
       case 'admin_pkn':
-        return <AdminDashboard onNavigateTab={setCurrentTab} />;
+        return <AdminDashboard onNavigateTab={navigateTab} />;
       case 'super_admin':
-        return <SuperAdminDashboard onNavigateTab={setCurrentTab} onOpenSqlModal={() => setIsSqlModalOpen(true)} />;
+        return <SuperAdminDashboard onNavigateTab={navigateTab} onOpenSqlModal={() => setIsSqlModalOpen(true)} />;
       case 'mahasiswa':
       default:
-        return <MahasiswaDashboard onNavigateTab={setCurrentTab} />;
+        return <MahasiswaDashboard onNavigateTab={navigateTab} />;
     }
   };
 
@@ -104,17 +145,17 @@ const MainApp: React.FC = () => {
       case 'dashboard':
         return renderDashboard();
       case 'pkn_registration':
-        return <PKNRegistrationView onNavigateTab={setCurrentTab} />;
+        return <PKNRegistrationView onNavigateTab={navigateTab} />;
       case 'companies':
         return <CompanyDirectoryView />;
       case 'daily_logs':
-        return <DailyLogsView onNavigateTab={setCurrentTab} />;
+        return <DailyLogsView onNavigateTab={navigateTab} />;
       case 'guidance':
-        return <GuidanceView onNavigateTab={setCurrentTab} />;
+        return <GuidanceView onNavigateTab={navigateTab} />;
       case 'reports':
-        return <ReportsView onNavigateTab={setCurrentTab} />;
+        return <ReportsView onNavigateTab={navigateTab} />;
       case 'assessments':
-        return <AssessmentsView onNavigateTab={setCurrentTab} />;
+        return <AssessmentsView onNavigateTab={navigateTab} />;
       case 'mbkm_programs':
         return <MBKMProgramsView />;
       case 'course_conversions':
@@ -143,7 +184,7 @@ const MainApp: React.FC = () => {
   return (
     <AppLayout
       currentTab={currentTab}
-      setCurrentTab={setCurrentTab}
+      setCurrentTab={navigateTab}
       isSqlModalOpen={isSqlModalOpen}
       setIsSqlModalOpen={setIsSqlModalOpen}
     >

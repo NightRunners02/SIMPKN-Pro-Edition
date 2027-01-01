@@ -1,0 +1,1 @@
+export { DocumentCenterView } from './DocumentCenterView';

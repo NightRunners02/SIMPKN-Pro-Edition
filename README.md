@@ -24,16 +24,17 @@ Platform manajemen akademik terintegrasi untuk mengelola seluruh siklus **Prakti
 - [Hak Akses & Peran Pengguna (RBAC)](#-hak-akses--peran-pengguna-rbac)
 - [Arsitektur & Teknologi](#-arsitektur--teknologi)
 - [Skema Database & Storage Supabase](#-skema-database--storage-supabase)
-- [Struktur Direktori](#-struktur-direktori)
+- [Struktur Direktori (Per Modul Sidebar)](#-struktur-direktori-per-modul-sidebar)
 - [Instalasi & Pengembangan Lokal](#-instalasi--pengembangan-lokal)
 - [Panduan Deploy ke Vercel](#-panduan-deploy-ke-vercel)
 - [Skrip NPM](#-skrip-npm)
+- [Daftar Pustaka](#-daftar-pustaka)
 
 ---
 
 ## Tentang Aplikasi
 
-**SIMPKN (Sistem Informasi PKN & MBKM)** mendigitalisasi alur administrasi, bimbingan, monitoring kegiatan harian, hingga penilaian akhir dan penerbitan sertifikat PKN/MBKM. Seluruh proses **CRUD**, penyimpanan berkas, dan notifikasi berjalan secara langsung (*real-time*) menggunakan **Supabase PostgreSQL**, **Supabase Storage**, dan **Supabase Realtime** tanpa data statis atau dummy.
+**SIMPKN (Sistem Informasi PKN & MBKM)** mendigitalisasi alur administrasi, validasi pendaftaran, bimbingan dosen, monitoring kegiatan harian, hingga penilaian akhir, ekspor laporan PDF profesional, dan penerbitan sertifikat digital PKN/MBKM. Seluruh proses **CRUD**, penyimpanan berkas, dan notifikasi berjalan secara langsung (*real-time*) menggunakan **Supabase PostgreSQL**, **Supabase Storage**, dan **Supabase Realtime** tanpa data statis atau dummy.
 
 ---
 
@@ -44,21 +45,19 @@ Platform manajemen akademik terintegrasi untuk mengelola seluruh siklus **Prakti
 - **Registrasi Mahasiswa Mandiri & Reset Kata Sandi**: Verifikasi kredensial tersimpan aman di Supabase dengan hashing `SHA-256`.
 - **Pengaturan Profil Universal (Semua Role)**: Setiap peran dapat memperbarui data profil, kontak, informasi akademik/instansi, mengunggah foto profil ke Supabase Storage, mengganti kata sandi, serta memilih tema **Light / Dark Mode**.
 
-### 2. Siklus Pendaftaran & Pelaksanaan PKN
-- **Pendaftaran PKN Individu & Kelompok**: Mahasiswa dapat mendaftarkan diri beserta hingga **4 anggota kelompok** yang dipilih langsung dari daftar mahasiswa terdaftar di sistem, dilengkapi unggah **Scan Lampiran KRS PKN** dan surat penerimaan instansi.
-- **Verifikasi & Penugasan Pembimbing**: Koordinator/Admin PKN memverifikasi berkas pengajuan dan menetapkan **Dosen Pembimbing Akademik** serta **Pembimbing Lapangan**.
-- **Jurnal Kegiatan Harian (*Daily Logs*)**: Pencatatan aktivitas harian lengkap dengan lampiran bukti kegiatan dan peninjauan/revisi oleh dosen maupun pembimbing industri.
-- **Konsultasi Bimbingan & Laporan Akhir**: Penjadwalan sesi bimbingan, unggah revisi naskah laporan berversi (*versioning*), dan umpan balik terstruktur.
+### 2. Siklus Pendaftaran, Validasi Prodi & Pelaksanaan PKN
+- **Pendaftaran PKN Individu & Kelompok**: Mahasiswa dapat mendaftarkan diri beserta hingga **4 anggota kelompok** yang dipilih langsung dari daftar mahasiswa terdaftar di sistem, memilih instansi resmi dari **Direktori Instansi**, serta mengunggah **Scan Lampiran KRS PKN** dan berkas pendukung.
+- **Konfirmasi & Validasi Superadmin Prodi**: Seluruh akses submenu **Pelaksana PKN** (**Jurnal Kegiatan Harian**, **Bimbingan Dosen**, **Naskah Laporan PKN**, dan **Hasil Rekap Nilai**) terkunci otomatis dan hanya terbuka secara *real-time* setelah pendaftaran dikonfirmasi oleh Superadmin Prodi dan penempatan instansi terverifikasi di Direktori Instansi.
+- **Riwayat Keputusan & Penempatan**: Mendukung tindakan konfirmasi, minta perbaikan, penolakan dengan alasan, serta perubahan/pembatalan penempatan pasca-konfirmasi yang tercatat pada riwayat audit database.
 
-### 3. Penilaian, MBKM & Sertifikasi Digital
-- **Rubrik Penilaian Terbobot**: Pengelolaan komponen rubrik penilaian serta kalkulasi nilai gabungan antara **Dosen Pembimbing** dan **Pembimbing Lapangan**.
-- **Program MBKM & Konversi 20 SKS**: Katalog program MBKM, pendaftaran peserta, dan pengajuan ekuivalensi mata kuliah hingga 20 SKS.
-- **Sertifikat Digital PDF & Document Center**: Generator sertifikat kelulusan berbasis `jsPDF` lengkap dengan kode verifikasi serta pusat arsip dokumen terintegrasi.
-- **Audit Trail & Pusat Pengumuman**: Pencatatan log aktivitas sistem secara otomatis dan penyebaran pengumuman resmi berdasarkan peran target.
+### 3. Penilaian, Ekspor PDF, MBKM & Sertifikasi Digital
+- **Grafik Statistik & Rekapitulasi**: Dashboard Koordinator/Admin dan Super Admin dilengkapi grafik visual persentase status PKN, peserta MBKM, mitra terverifikasi, dan antrean jurnal harian.
+- **Ekspor Laporan PDF & CSV Profesional**: Generator laporan resmi berstandar institusi dengan `jsPDF` (banner UMM, kotak ringkasan metadata, daftar rekapitulasi terstruktur, dan penomoran halaman otomatis).
+- **Program MBKM, Konversi 20 SKS & Sertifikat Digital**: Katalog program MBKM, pengajuan ekuivalensi mata kuliah hingga 20 SKS, Document Center, serta sertifikat kelulusan PDF lengkap dengan kode verifikasi keabsahan.
 
-### 4. Antarmuka Akademik Modern & Responsif
-- **Navigasi Sidebar & Hamburger Control**: Sidebar responsif dengan tombol *collapse/expand* di desktop, *slide-over drawer* di mobile, serta pencarian menu cepat (*Quick-Jump Search*) di navbar.
-- **Notifikasi Real-time**: Sinkronisasi perubahan status pengajuan, penugasan kelompok, dan bimbingan secara instan menggunakan `postgres_changes`.
+### 4. Konfigurasi Sistem & Antarmuka Responsif
+- **Pengaturan Logo / Favicon Real-time (Super Admin)**: Super Admin dapat mengunggah logo/favicon langsung dari perangkat laptop maupun melalui tautan URL dengan pratinjau tab browser langsung dan sinkronisasi *real-time* ke Supabase.
+- **Navigasi Modular & Clean URL**: Setiap menu sidebar diorganisasikan ke dalam foldernya masing-masing (`src/pages/<modul>`) lengkap dengan dukungan sinkronisasi URL dan *fallback routing* Vercel.
 
 ---
 
@@ -66,11 +65,11 @@ Platform manajemen akademik terintegrasi untuk mengelola seluruh siklus **Prakti
 
 | Role | ID Login | Ringkasan Hak Akses |
 | :--- | :--- | :--- |
-| **Super Admin** | Username | Kontrol penuh seluruh sistem, manajemen pengguna & role, audit trail log aktivitas, konfigurasi parameter akademik, dan utilitas skema SQL Supabase. |
-| **Admin PKN / Koordinator** | NIP / NIDN | Verifikasi pendaftaran PKN & MBKM, penugasan dosen & pembimbing lapangan, pengelolaan mitra instansi, monitoring jurnal/laporan, rekap nilai, konversi SKS, sertifikat, dan pengumuman. |
+| **Super Admin** | Username | Kontrol penuh seluruh sistem, konfirmasi/validasi pendaftaran PKN & penempatan, manajemen pengguna & role, grafik statistik global, konfigurasi favicon/logo *real-time*, audit trail, dan utilitas skema SQL Supabase. |
+| **Admin PKN / Koordinator** | NIP / NIDN | Verifikasi berkas PKN & MBKM, grafik statistik pelaksanaan, pengelolaan mitra instansi, monitoring jurnal/laporan, rekap nilai, konversi SKS, ekspor PDF/CSV, sertifikat, dan pengumuman. |
 | **Dosen Pembimbing** | NIDN | Memantau mahasiswa bimbingan, verifikasi jurnal kegiatan harian, konsultasi bimbingan, review/revisi laporan akhir, dan input nilai akademik. |
 | **Pembimbing Lapangan** | NIP / ID Mitra | Memantau mahasiswa binaan di instansi, meninjau aktivitas harian, memberikan catatan industri, dan mengisi penilaian lapangan. |
-| **Mahasiswa** | NIM | Registrasi mandiri, pengajuan PKN kelompok (maks. 4 anggota) + KRS, jurnal harian, bimbingan dosen, unggah laporan akhir, pengajuan MBKM & konversi 20 SKS, Document Center, dan unduh sertifikat. |
+| **Mahasiswa** | NIM | Registrasi mandiri, pengajuan PKN kelompok (maks. 4 anggota) + scan KRS, akses tervalidasi untuk jurnal harian, bimbingan dosen, laporan akhir, nilai, MBKM, Document Center, dan sertifikat digital. |
 
 ---
 
@@ -78,11 +77,11 @@ Platform manajemen akademik terintegrasi untuk mengelola seluruh siklus **Prakti
 
 | Lapisan | Teknologi | Kegunaan |
 | :--- | :--- | :--- |
-| **Frontend** | React 19, TypeScript, Vite 8 | SPA modular dengan *type-safety* penuh dan build production cepat |
+| **Frontend** | React 19, TypeScript, Vite 8 | SPA modular berbasis folder per menu sidebar dengan *type-safety* penuh |
 | **Styling & UI** | Tailwind CSS v4, Lucide React, Motion | Desain sistem akademik responsif, Light/Dark mode (`@custom-variant dark`), animasi halus |
-| **Database & Realtime** | Supabase PostgreSQL (`@supabase/supabase-js`) | Penyimpanan relasional, *foreign keys*, *triggers*, RLS, dan sinkronisasi *real-time* |
-| **Storage & Dokumen** | Supabase Storage, `jsPDF` | Penyimpanan scan KRS, surat balasan, laporan PDF, foto profil, dan ekspor sertifikat PDF |
-| **Deployment & Edge** | Vercel (`vercel.json`, Serverless Function) | Hosting SPA dengan fallback routing dan endpoint `/api/health` untuk verifikasi koneksi DB |
+| **Database & Realtime** | Supabase PostgreSQL (`@supabase/supabase-js`) | Penyimpanan relasional, *foreign keys*, *triggers* validasi PKN, RLS, dan sinkronisasi *real-time* |
+| **Storage & Dokumen** | Supabase Storage, `jsPDF` | Penyimpanan scan KRS, surat balasan, laporan PDF, logo/favicon, avatar profil, dan ekspor PDF profesional |
+| **Deployment & Edge** | Vercel (`vercel.json`, Serverless Function) | Hosting SPA dengan `cleanUrls`, rewrite seluruh rute sidebar, dan endpoint `/api/health` |
 
 ---
 
@@ -90,58 +89,70 @@ Platform manajemen akademik terintegrasi untuk mengelola seluruh siklus **Prakti
 
 Seluruh DDL database tersedia dalam satu skrip idempoten pada [`supabase/schema.sql`](./supabase/schema.sql) (dapat juga disalin/diunduh langsung dari modal **Supabase SQL Script** di dalam aplikasi):
 
-- **19 Tabel Relasional**:
-  `profiles`, `user_roles`, `academic_periods`, `companies`, `company_contacts`, `pkn_registrations`, `mbkm_programs`, `mbkm_registrations`, `daily_logs`, `guidance_sessions`, `pkn_reports`, `assessment_components`, `assessments`, `course_conversions`, `certificates`, `notifications`, `announcements`, `activity_logs`, dan `system_settings`.
-- **Otomasi Database**: Trigger `handle_updated_at()`, constraint `CHECK`, indeks kolom pencarian, kebijakan *Row Level Security (RLS)* siap pakai, serta registrasi seluruh 19 tabel ke publikasi `supabase_realtime`.
+- **20 Tabel Relasional**:
+  `profiles`, `user_roles`, `academic_periods`, `companies`, `company_contacts`, `pkn_registrations`, `pkn_registration_history`, `mbkm_programs`, `mbkm_registrations`, `daily_logs`, `guidance_sessions`, `pkn_reports`, `assessment_components`, `assessments`, `course_conversions`, `certificates`, `notifications`, `announcements`, `activity_logs`, dan `system_settings` (termasuk kolom `favicon_url`).
+- **Otomasi & Keamanan Database**: Trigger `handle_updated_at()`, trigger validasi mutasi pendaftaran (`validate_pkn_registration_mutation()`), trigger penguncian pengisian data Pelaksana PKN (`validate_pelaksana_pkn_child()`), kebijakan *Row Level Security (RLS)*, serta publikasi *real-time* seluruh 20 tabel ke `supabase_realtime`.
 - **4 Bucket Storage**:
-  `pkn-requirements` (KRS & surat penerimaan), `pkn-activities` (lampiran jurnal & avatar profil), `pkn-reports` (naskah laporan PKN), dan `mbkm-documents` (dokumen MBKM).
+  `pkn-requirements` (KRS & surat penerimaan), `pkn-activities` (lampiran jurnal, logo/favicon, & avatar profil), `pkn-reports` (naskah laporan PKN), dan `mbkm-documents` (dokumen MBKM).
 
 ---
 
-## Struktur Direktori
+## Struktur Direktori (Per Modul Sidebar)
+
+Setiap menu pada sidebar diorganisasikan ke dalam folder modul masing-masing di bawah `src/pages/` agar pemeliharaan kode terstruktur dan sinkron dengan rute URL di `vercel.json`:
 
 ```text
 .
 ├── api/
-│   └── health.ts                 # Vercel Serverless Function untuk cek konektivitas Supabase
+│   └── health.ts                     # Vercel Serverless Function untuk cek konektivitas Supabase
+├── public/
+│   └── favicon.svg                   # Ikon vektor bawaan SIMPKN
 ├── src/
 │   ├── components/
-│   │   ├── admin/                # Manajemen pengguna & penugasan pembimbing
-│   │   ├── announcements/        # Pusat pengumuman akademik & mitra
-│   │   ├── assessments/          # Rubrik & input nilai dosen/lapangan
-│   │   ├── auth/                 # Login, registrasi mahasiswa & reset kata sandi
-│   │   ├── certificates/         # Penerbitan & unduh sertifikat PDF
-│   │   ├── common/               # Modal, pagination, badge, toast & modal SQL
-│   │   ├── companies/            # Direktori mitra industri
-│   │   ├── daily-logs/           # Jurnal kegiatan harian mahasiswa
-│   │   ├── dashboard/            # Dashboard khusus untuk 5 role
-│   │   ├── documents/            # Document Center terintegrasi
-│   │   ├── guidance/             # Sesi konsultasi bimbingan dosen
-│   │   ├── layout/               # AppLayout, collapsible Sidebar & Navbar
-│   │   ├── logs/                 # Audit trail aktivitas sistem
-│   │   ├── mbkm/                 # Katalog MBKM & konversi 20 SKS
-│   │   ├── pkn/                  # Pendaftaran PKN (kelompok + scan KRS) & verifikasi
-│   │   ├── reports/              # Naskah laporan akhir & ekspor rekapitulasi
-│   │   └── settings/             # Konfigurasi sistem & pengaturan profil semua role
+│   │   ├── auth/                     # Login, registrasi mahasiswa & reset kata sandi
+│   │   ├── common/                   # Modal, Pagination, StatusBadge, ToastContainer & SqlMigrationModal
+│   │   ├── layout/                   # AppLayout, collapsible Sidebar & Navbar
+│   │   └── pkn/                      # PelaksanaAccessGate (penjaga akses tervalidasi Pelaksana PKN)
+│   ├── pages/                        # Folder khusus per item navigasi Sidebar:
+│   │   ├── dashboard/                # Dashboard Sistem / Koordinator / Pembimbing / Industri / Akademik
+│   │   ├── pkn_registration/         # Pendaftaran & Verifikasi Konfirmasi PKN Prodi
+│   │   ├── companies/                # Direktori Mitra & Instansi
+│   │   ├── daily_logs/               # Jurnal Kegiatan Harian
+│   │   ├── guidance/                 # Konsultasi Bimbingan Dosen
+│   │   ├── reports/                  # Naskah Laporan Akhir & Revisi PKN
+│   │   ├── assessments/              # Rubrik, Input Nilai & Hasil Rekap Nilai
+│   │   ├── mbkm_programs/            # Katalog & Pendaftaran Program MBKM
+│   │   ├── course_conversions/       # Pengajuan Ekuivalensi & Konversi 20 SKS
+│   │   ├── documents/                # Document Center Terintegrasi
+│   │   ├── certificates/             # Penerbitan & Unduh Sertifikat Digital PDF
+│   │   ├── announcements/            # Pusat Pengumuman Resmi
+│   │   ├── reports_export/           # Pusat Ekspor Laporan PDF Profesional & CSV
+│   │   ├── admin_management/         # Manajemen Pengguna & Penugasan Pembimbing
+│   │   ├── activity_logs/            # Audit Trail & Riwayat Aktivitas Sistem
+│   │   ├── system_settings/          # Konfigurasi Sistem, Favicon/Logo & Parameter Akademik
+│   │   └── profile_settings/         # Pengaturan Profil & Preferensi Tema Semua Role
 │   ├── config/
-│   │   └── navigation.ts         # Konfigurasi grup menu per role
-│   ├── context/                  # AuthContext, ThemeContext, NotificationContext
+│   │   └── navigation.ts             # Konfigurasi grup menu sidebar per role
+│   ├── context/                      # AuthContext, ThemeContext, NotificationContext
 │   ├── lib/
-│   │   └── supabase.ts           # Inisialisasi client Supabase & normalisasi URL
+│   │   └── supabase.ts               # Inisialisasi client Supabase & normalisasi URL
 │   ├── services/
-│   │   └── db.ts                 # Layer akses data Supabase, Storage & Realtime
+│   │   └── db.ts                     # Layer akses data Supabase, validasi PKN, Storage & Realtime
 │   ├── types/
-│   │   └── database.ts           # Definisi tipe TypeScript seluruh entitas
+│   │   └── database.ts               # Definisi tipe TypeScript seluruh entitas
+│   ├── utils/
+│   │   ├── favicon.ts                # Pengelola SVG & sinkronisasi favicon dokumen
+│   │   └── pknAccess.ts              # Evaluator hak akses & status Pelaksana PKN
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
 ├── supabase/
-│   └── schema.sql                # Skrip DDL lengkap PostgreSQL, RLS, Storage & Realtime
-├── .env.example                  # Template variabel lingkungan
+│   └── schema.sql                    # Skrip DDL lengkap PostgreSQL, Trigger Validasi, RLS, Storage & Realtime
+├── .env.example                      # Template variabel lingkungan
 ├── index.html
 ├── package.json
 ├── tsconfig.json
-├── vercel.json                   # Konfigurasi SPA rewrite & cache headers Vercel
+├── vercel.json                       # Konfigurasi cleanUrls, rewrite seluruh rute sidebar & cache headers
 └── vite.config.ts
 ```
 
@@ -156,7 +167,7 @@ Seluruh DDL database tersedia dalam satu skrip idempoten pada [`supabase/schema.
 
 ### Langkah Setup
 
-1. **Kloning repositori & pasang dependensi**
+1. **Pasang dependensi proyek**
    ```bash
    npm install
    ```
@@ -182,7 +193,7 @@ Seluruh DDL database tersedia dalam satu skrip idempoten pada [`supabase/schema.
 
 ## Panduan Deploy ke Vercel
 
-Proyek ini sudah dikonfigurasi untuk langsung berjalan di **Vercel** melalui [`vercel.json`](./vercel.json) dan [`vite.config.ts`](./vite.config.ts).
+Proyek ini sudah dikonfigurasi untuk langsung berjalan di **Vercel** melalui [`vercel.json`](./vercel.json) dan [`vite.config.ts`](./vite.config.ts) dengan dukungan `cleanUrls` dan *rewrite* otomatis untuk setiap rute folder sidebar (`/dashboard`, `/pkn_registration`, `/companies`, `/daily_logs`, `/guidance`, `/reports`, `/assessments`, `/mbkm_programs`, `/course_conversions`, `/documents`, `/certificates`, `/announcements`, `/reports_export`, `/admin_management`, `/activity_logs`, `/system_settings`, `/profile_settings`).
 
 1. Hubungkan repositori ke **Vercel** (*Framework Preset*: `Vite`, *Build Command*: `npm run build`, *Output Directory*: `dist`).
 2. Tambahkan Environment Variables di **Vercel Dashboard → Settings → Environment Variables**:
@@ -206,3 +217,18 @@ Proyek ini sudah dikonfigurasi untuk langsung berjalan di **Vercel** melalui [`v
 | `npm run preview` | Menjalankan pratinjau hasil build produksi secara lokal |
 | `npm run lint` | Memeriksa validitas tipe TypeScript (`tsc --noEmit`) |
 | `npm run clean` | Membersihkan artefak hasil build (`dist/`) |
+
+---
+
+## Daftar Pustaka
+
+1. **Program Studi Informatika Universitas Muhammadiyah Malang.** (2024). *Buku Pedoman Pelaksanaan Praktik Kerja Nyata (PKN) & Tugas Akhir Program Studi Informatika Fakultas Teknik UMM*. Malang: Universitas Muhammadiyah Malang.
+2. **Kementerian Pendidikan, Kebudayaan, Riset, dan Teknologi Republik Indonesia.** (2020). *Buku Panduan Merdeka Belajar - Kampus Merdeka (MBKM)*. Jakarta: Direktorat Jenderal Pendidikan Tinggi Kemendikbudristek.
+3. **Meta Open Source.** (2025). *React Documentation: Modern UI Library for Web Interfaces (v19)*. Diakses dari [https://react.dev/](https://react.dev/)
+4. **Microsoft Corporation.** (2025). *TypeScript Handbook & Compiler Reference (v5+)*. Diakses dari [https://www.typescriptlang.org/docs/](https://www.typescriptlang.org/docs/)
+5. **VoidZero / Vite Contributors.** (2025). *Vite Next Generation Frontend Tooling Documentation*. Diakses dari [https://vitejs.dev/guide/](https://vitejs.dev/guide/)
+6. **Tailwind Labs.** (2025). *Tailwind CSS v4 Documentation & Utility-First Styling Architecture*. Diakses dari [https://tailwindcss.com/docs](https://tailwindcss.com/docs)
+7. **Supabase Inc.** (2025). *Supabase Docs: PostgreSQL Database, Row Level Security (RLS), Realtime Subscriptions & Storage*. Diakses dari [https://supabase.com/docs](https://supabase.com/docs)
+8. **Vercel Inc.** (2025). *Vercel Project Configuration (`vercel.json`) & Serverless Functions Reference*. Diakses dari [https://vercel.com/docs/projects/project-configuration](https://vercel.com/docs/projects/project-configuration)
+9. **Parallax / jsPDF Contributors.** (2025). *jsPDF Client-Side JavaScript PDF Generation Documentation*. Diakses dari [https://artskydj.github.io/jsPDF/docs/](https://artskydj.github.io/jsPDF/docs/)
+10. **Lucide Contributors.** (2025). *Lucide React: Consistent Open-Source SVG Icon Library*. Diakses dari [https://lucide.dev/guide/packages/lucide-react](https://lucide.dev/guide/packages/lucide-react)
